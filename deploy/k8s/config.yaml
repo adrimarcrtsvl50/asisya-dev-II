@@ -1,0 +1,18 @@
+# Configuración no sensible de la API. Las cadenas de conexión, la clave JWT y las contraseñas
+# iniciales van en el Secret asisya-api-secrets (ver README.md de esta carpeta).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: asisya-api-config
+  namespace: asisya
+  labels:
+    app.kubernetes.io/part-of: asisya
+data:
+  ASPNETCORE_ENVIRONMENT: Production
+  Cache__Provider: Redis
+  Database__MigrateOnStartup: "false"
+  Swagger__Enabled: "false"
+  BulkJobs__LeaseSeconds: "120"
+  # La API solo recibe tráfico del nginx de borde, que vive en la red de pods.
+  ForwardedHeaders__Enabled: "true"
+  ForwardedHeaders__KnownNetworks__0: 10.0.0.0/8

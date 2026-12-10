@@ -61,7 +61,11 @@ public sealed class BulkProductService(
         watch.Stop();
 
         await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
-        logger.LogInformation("Carga masiva: {Inserted} productos en {Elapsed} ms.", inserted, watch.ElapsedMilliseconds);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("Carga masiva: {Inserted} productos en {Elapsed} ms.", inserted, watch.ElapsedMilliseconds);
+        }
+
         return new BulkOperationResponseDto(
             BulkStatuses.Completed, request.Count, inserted, watch.ElapsedMilliseconds, CatalogRules.CopyStrategy, null);
     }
@@ -116,8 +120,11 @@ public sealed class BulkProductService(
             if (result.Completed)
             {
                 await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
-                logger.LogInformation(
-                    "Trabajo {JobId}: {Inserted} productos en {Elapsed} ms.", job.Id, result.Inserted, result.ElapsedMilliseconds);
+                if (logger.IsEnabled(LogLevel.Information))
+                {
+                    logger.LogInformation(
+                        "Trabajo {JobId}: {Inserted} productos en {Elapsed} ms.", job.Id, result.Inserted, result.ElapsedMilliseconds);
+                }
             }
             else
             {

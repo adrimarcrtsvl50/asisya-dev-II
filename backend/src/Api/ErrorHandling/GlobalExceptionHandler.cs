@@ -21,7 +21,11 @@ public sealed class GlobalExceptionHandler(
         if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
         {
             // El cliente cortó la conexión: no hay a quién responder.
-            logger.LogDebug("Solicitud cancelada por el cliente: {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                logger.LogDebug("Solicitud cancelada por el cliente: {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+            }
+
             return true;
         }
 
@@ -30,7 +34,7 @@ public sealed class GlobalExceptionHandler(
         {
             logger.LogError(exception, "Error no controlado en {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
         }
-        else
+        else if (logger.IsEnabled(LogLevel.Information))
         {
             logger.LogInformation(
                 "Solicitud rechazada con {Status} en {Method} {Path}: {Reason}",

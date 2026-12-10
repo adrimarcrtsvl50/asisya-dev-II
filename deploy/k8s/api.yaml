@@ -1,0 +1,148 @@
+# API sin estado: cualquier réplica atiende cualquier solicitud y procesa cualquier trabajo de carga.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: asisya-api
+  namespace: asisya
+  labels:
+    app.kubernetes.io/name: asisya-api
+    app.kubernetes.io/part-of: asisya
+spec:
+  # Sin "replicas": el número de réplicas lo gobierna el HorizontalPodAutoscaler de abajo.
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: asisya-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: asisya-api
+        app.kubernetes.io/part-of: asisya
+    spec:
+      automountServiceAccountToken: false
+      # Al apagarse, la réplica deja de recibir solicitudes y devuelve a la cola el trabajo que tuviera.
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: asisya-api
+      containers:
+        - name: api
+          image: asisya-api
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: asisya-api-config
+            - secretRef:
+                name: asisya-api-secrets
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: asisya-api
+  namespace: asisya
+  labels:
+    app.kubernetes.io/name: asisya-api
+    app.kubernetes.io/part-of: asisya
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: asisya-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: asisya-api
+  namespace: asisya
+  labels:
+    app.kubernetes.io/name: asisya-api
+    app.kubernetes.io/part-of: asisya
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: asisya-api
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      # Evita quitar réplicas por una bajada momentánea de carga.
+      stabilizationWindowSeconds: 300
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: asisya-api
+  namespace: asisya
+  labels:
+    app.kubernetes.io/name: asisya-api
+    app.kubernetes.io/part-of: asisya
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: asisya-api

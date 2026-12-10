@@ -1,52 +1,86 @@
+# Demostración completa en local:
+#   docker compose up --build
+# Con varias réplicas de la API repartidas por el nginx de borde:
+#   docker compose up --build --scale backend=3
+#
+# Los servicios toman su configuración de deploy/demo.env. Un archivo .env en la raíz (opcional,
+# no versionado) sobrescribe esos valores y los puertos publicados (WEB_PORT, API_PORT, DB_PORT).
+
+x-api-image: &api-image
+  image: asisya-api:local
+  build:
+    context: ./backend
+    dockerfile: src/Api/Dockerfile
+
+x-settings: &settings
+  env_file:
+    - path: ./deploy/demo.env
+    - path: ./.env
+      required: false
+
 services:
   db:
     image: postgres:16-alpine
-    container_name: asisya-postgres
-    environment:
-      POSTGRES_DB: asisya
-      POSTGRES_USER: asisya
-      POSTGRES_PASSWORD: asisya
+    <<: *settings
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U asisya -d asisya"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 12
 
-  backend:
-    build:
-      context: ./backend
-      dockerfile: src/Api/Dockerfile
-    container_name: asisya-api
-    environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__Default: Host=db;Port=5432;Database=asisya;Username=asisya;Password=asisya
-      Jwt__Key: ClaveSecretaSuperSeguraParaJwtAsisya2026_Min32Chars!
-      Jwt__Issuer: AsisyaApi
-      Jwt__Audience: AsisyaClient
-      Jwt__ExpirationHours: "8"
-      Cors__Origins__0: http://localhost:5173
-      Cors__Origins__1: http://localhost:3000
-    ports:
-      - "8080:8080"
+  # Caché compartida entre las réplicas. Sin persistencia: si se pierde, la API vuelve a llenarla.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Paso único de despliegue: aplica las migraciones, siembra los datos iniciales y termina.
+  # Las réplicas de la API no migran; arrancan cuando este paso acabó bien.
+  migrator:
+    <<: [*api-image, *settings]
+    command: ["--migrate-only"]
     depends_on:
       db:
         condition: service_healthy
+    restart: "no"
 
-  frontend:
+  # API sin estado. No lleva nombre de contenedor ni puerto fijo para poder escalarla.
+  backend:
+    <<: [*api-image, *settings]
+    expose:
+      - "8080"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health/ready"]
+      interval: 5s
+      timeout: 3s
+      start_period: 20s
+      retries: 12
+    restart: unless-stopped
+
+  # nginx de borde: sirve la SPA (puerto 3000), reenvía /api a las réplicas y publica la API (8080).
+  web:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        VITE_API_URL: http://localhost:8080
-    container_name: asisya-frontend
     ports:
-      - "3000:80"
+      - "${WEB_PORT:-3000}:3000"
+      - "${API_PORT:-8080}:8080"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   postgres_data:

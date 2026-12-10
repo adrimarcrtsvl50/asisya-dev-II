@@ -114,6 +114,35 @@ public sealed class PlatformTests(StackFixture stack) : IntegrationTest(stack)
         alias.GetProperty("checks").GetArrayLength().Should().Be(2);
     }
 
+    [Fact]
+    public async Task An_instance_is_not_ready_until_the_migration_step_has_run()
+    {
+        const string PendingDatabase = "asisya_sin_migrar";
+        await Stack.ExecuteAsync($"DROP DATABASE IF EXISTS {PendingDatabase} WITH (FORCE)");
+        await Stack.ExecuteAsync($"CREATE DATABASE {PendingDatabase}");
+        var connectionString = new NpgsqlConnectionStringBuilder(Stack.ConnectionString) { Database = PendingDatabase, Pooling = false }.ToString();
+
+        await using var replica = Stack.CreateFactory(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Default"] = connectionString,
+            ["Database:MigrateOnStartup"] = "false"
+        });
+        using var anonymous = replica.Anonymous();
+
+        var before = await anonymous.GetAsync("/health/ready");
+        before.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await before.Content.ReadAsStringAsync()).Should().Contain("migraciones pendientes");
+        (await anonymous.GetAsync("/health/live")).StatusCode.Should().Be(HttpStatusCode.OK, "el proceso está vivo aunque aún no deba recibir tráfico");
+
+        var options = new DbContextOptionsBuilder<AsisyaDbContext>().UseNpgsql(connectionString).Options;
+        await using (var migrator = new AsisyaDbContext(options))
+        {
+            await migrator.Database.MigrateAsync();
+        }
+
+        (await anonymous.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Theory]
     [InlineData("br")]
     [InlineData("gzip")]

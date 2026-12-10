@@ -1,65 +1,143 @@
-name: CI Pipeline - Asisya Dev II
+name: CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+  workflow_dispatch:
+
+# Una ejecución nueva de la misma rama cancela la anterior.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
 
 jobs:
-  backend-ci:
+  backend:
+    name: Backend (.NET 10)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
     steps:
-      - name: Checkout código
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Configurar .NET 8
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: backend/global.json
 
-      - name: Restaurar dependencias
-        run: dotnet restore backend/AsisyaProducts.sln
+      - name: Caché de paquetes NuGet
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('backend/Directory.Packages.props', 'backend/**/*.csproj', 'backend/.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-
 
-      - name: Validar estilo de código (dotnet format)
-        run: dotnet format backend/AsisyaProducts.sln --verify-no-changes --verbosity diagnostic
+      - name: Restaurar
+        run: dotnet restore AsisyaProducts.sln
 
-      - name: Compilar solución
-        run: dotnet build backend/AsisyaProducts.sln --configuration Release --no-restore
+      - name: Formato y estilo
+        run: dotnet format AsisyaProducts.sln --verify-no-changes --no-restore
 
-      - name: Ejecutar pruebas unitarias
-        run: dotnet test backend/tests/UnitTests/Asisya.UnitTests.csproj --configuration Release --no-build
+      - name: Compilar (las advertencias son errores)
+        run: dotnet build AsisyaProducts.sln --configuration Release --no-restore
 
-      - name: Ejecutar pruebas de integración
-        run: dotnet test backend/tests/IntegrationTests/Asisya.IntegrationTests.csproj --configuration Release --no-build
+      - name: El modelo coincide con las migraciones
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project src/Infrastructure --startup-project src/Api --configuration Release --no-build
 
-      - name: Verificar build Docker del Backend
-        run: docker build -f backend/src/Api/Dockerfile -t asisya-backend-ci ./backend
+      - name: Pruebas unitarias con umbral de cobertura
+        run: dotnet test tests/UnitTests/Asisya.UnitTests.csproj --configuration Release --no-build --logger "trx;LogFileName=unitarias.trx" --results-directory TestResults
 
-  frontend-ci:
+      - name: Pruebas de integración (PostgreSQL y Redis en contenedores)
+        run: dotnet test tests/IntegrationTests/Asisya.IntegrationTests.csproj --configuration Release --no-build --logger "trx;LogFileName=integracion.trx" --results-directory TestResults
+
+      - name: Publicar resultados y cobertura
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-resultados
+          path: |
+            backend/TestResults/
+            backend/tests/UnitTests/TestResults/
+          if-no-files-found: warn
+
+  frontend:
+    name: Frontend (React)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
     steps:
-      - name: Checkout código
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Configurar Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Instalar dependencias
-        working-directory: frontend
         run: npm ci
 
-      - name: Validar estilo / lint y tipos
-        working-directory: frontend
-        run: npx tsc --noEmit && npm run lint --if-present
+      - name: Formato
+        run: npm run format:check
 
-      - name: Compilar aplicación React
-        working-directory: frontend
+      - name: Lint
+        run: npm run lint
+
+      - name: Tipos
+        run: npm run typecheck
+
+      - name: Pruebas con umbral de cobertura
+        run: npm run test:coverage
+
+      - name: Compilar
         run: npm run build
 
-      - name: Verificar build Docker del Frontend
-        run: docker build -f frontend/Dockerfile -t asisya-frontend-ci ./frontend
+      - name: Vulnerabilidades en dependencias de producción
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Publicar cobertura
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-cobertura
+          path: frontend/coverage/
+          if-no-files-found: warn
+
+  stack:
+    name: Docker Compose con 3 réplicas
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validar los manifiestos de Kubernetes
+        run: kubectl kustomize deploy/k8s | docker run --rm -i ghcr.io/yannh/kubeconform:latest -strict -summary -
+
+      - name: Construir y levantar el stack
+        run: docker compose up --build --detach --scale backend=3
+
+      - name: Prueba de humo
+        env:
+          EXPECTED_REPLICAS: "3"
+        run: bash deploy/smoke.sh
+
+      - name: Registros del stack si algo falló
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
+      - name: Apagar el stack
+        if: always()
+        run: docker compose down --volumes

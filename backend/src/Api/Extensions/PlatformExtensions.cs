@@ -3,7 +3,6 @@ using Asisya.Api.ErrorHandling;
 using Asisya.Api.Health;
 using Asisya.Api.Middleware;
 using Asisya.Api.Options;
-using Asisya.Infrastructure.Persistence;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -112,8 +111,9 @@ public static class PlatformExtensions
     /// <summary><c>/health/live</c> no comprueba dependencias; <c>/health/ready</c> comprueba la base y la caché.</summary>
     public static IServiceCollection AddApiHealthChecks(this IServiceCollection services)
     {
+        services.AddSingleton<SchemaState>();
         services.AddHealthChecks()
-            .AddDbContextCheck<AsisyaDbContext>("database", tags: [ReadyTag])
+            .AddCheck<DatabaseHealthCheck>("database", tags: [ReadyTag])
             .AddCheck<CacheHealthCheck>("cache", failureStatus: HealthStatus.Degraded, tags: [ReadyTag]);
 
         return services;

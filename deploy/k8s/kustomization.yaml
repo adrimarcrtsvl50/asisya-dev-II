@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - config.yaml
+  - migrator-job.yaml
+  - api.yaml
+  - web.yaml
+  - ingress.yaml
+
+# Sustituye los nombres por los de tu registro y la versión que quieras desplegar.
+# El paso de migración y la API usan siempre la misma imagen.
+images:
+  - name: asisya-api
+    newName: registry.example.com/asisya/api
+    newTag: "1.0.0"
+  - name: asisya-web
+    newName: registry.example.com/asisya/web
+    newTag: "1.0.0"

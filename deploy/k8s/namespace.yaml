@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: asisya
+  labels:
+    app.kubernetes.io/part-of: asisya
+    # Los pods de este proyecto cumplen el perfil más estricto de seguridad de pods.
+    pod-security.kubernetes.io/enforce: restricted

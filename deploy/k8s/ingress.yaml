@@ -1,0 +1,25 @@
+# Entrada pública. Todo pasa por el nginx de borde: la SPA en / y la API bajo /api.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: asisya
+  namespace: asisya
+  labels:
+    app.kubernetes.io/part-of: asisya
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - asisya.example.com
+      secretName: asisya-tls
+  rules:
+    - host: asisya.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: asisya-web
+                port:
+                  name: http

@@ -1,11 +1,14 @@
+# Reglas generales del repositorio. El backend tiene las suyas (C#) en backend/.editorconfig
+# y el frontend se formatea con Prettier.
 root = true
 
 [*]
 charset = utf-8
 indent_style = space
-
-[*.cs]
-indent_size = 4
-
-[*.{json,yml,yaml,csproj}]
 indent_size = 2
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.md]
+trim_trailing_whitespace = false

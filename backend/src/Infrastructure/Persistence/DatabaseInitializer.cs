@@ -63,7 +63,11 @@ public sealed class DatabaseInitializer(
 
             if (string.IsNullOrWhiteSpace(password))
             {
-                logger.LogInformation("La cuenta {Username} no se crea: no tiene contraseña configurada.", username);
+                if (logger.IsEnabled(LogLevel.Information))
+                {
+                    logger.LogInformation("La cuenta {Username} no se crea: no tiene contraseña configurada.", username);
+                }
+
                 continue;
             }
 

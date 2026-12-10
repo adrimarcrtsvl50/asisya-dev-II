@@ -1,9 +1,0 @@
-**/.git
-**/.vs
-**/bin
-**/obj
-**/node_modules
-frontend/dist
-backend/tests
-**/*.md
-!README.md
