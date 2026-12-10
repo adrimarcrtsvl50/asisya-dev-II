@@ -399,18 +399,19 @@ validan sin clúster con `kubeconform` (lo hace el CI).
 ### Cifras medidas
 
 Equipo: AMD Ryzen 7 9700X, 64 GB, Windows 11 con Docker Desktop; stack de Compose con 3 réplicas.
-Son cifras de un equipo de desarrollo: sirven para comparar, no como compromiso.
+Son cifras de un equipo de desarrollo, tomadas en varias corridas: sirven para comparar, no como
+compromiso.
 
 | Operación | Resultado |
 |---|---|
 | `POST /Product` con 100.000 productos (síncrono, a través del borde) | entre 3,3 y 3,7 s |
 | La misma carga con las réplicas eliminadas a mitad de camino | ninguna fila parcial; el trabajo termina en el segundo intento con 100.000 exactas |
-| Lectura con 30 usuarios simultáneos sobre 100.000 productos | unas 1.600 solicitudes por segundo, 0 % de errores |
-| Primera página del catálogo (p95) | 15 ms |
-| Página aleatoria con cualquier orden (p95) | 80 ms |
-| Filtro por categoría y rango de precio (p95) | 60 ms |
-| Búsqueda por texto (p95) | 28 ms |
-| Detalle con foto (p95) | 16 ms; 15 ms con `If-None-Match` (304) |
+| Lectura con 30 usuarios simultáneos sobre 100.000 productos | entre 1.500 y 1.700 solicitudes por segundo, 0 % de errores |
+| Primera página del catálogo (p95) | 13 a 15 ms |
+| Página aleatoria con cualquier orden (p95) | 77 a 86 ms |
+| Filtro por categoría y rango de precio (p95) | 54 a 60 ms |
+| Búsqueda por texto (p95) | 22 a 28 ms |
+| Detalle con foto (p95) | 16 ms; 14 ms con `If-None-Match` (304) |
 | Alta, edición y borrado (p95) | 50 ms |
 
 Para reproducirlas, con el stack levantado:
