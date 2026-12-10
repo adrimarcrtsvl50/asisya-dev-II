@@ -47,7 +47,8 @@ public sealed class StackFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync());
+        await _postgres.StartAsync();
+        await _redis.StartAsync();
 
         Api = CreateFactory();
         _ = Api.Services;

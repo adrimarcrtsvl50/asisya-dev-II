@@ -19,8 +19,8 @@ public sealed class CategoriesController(CategoryService categories) : Controlle
     [HttpPost]
     [Authorize(Policy = Policies.CatalogWrite)]
     [ProducesResponseType<CategoryDto>(StatusCodes.Status201Created)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, MediaTypes.ProblemJson)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, MediaTypes.ProblemJson)]
     public async Task<ActionResult<CategoryDto>> Create([FromBody] CreateCategoryRequestDto request, CancellationToken cancellationToken)
     {
         var created = await categories.CreateAsync(request, cancellationToken);
@@ -36,7 +36,7 @@ public sealed class CategoriesController(CategoryService categories) : Controlle
     /// <summary>Devuelve una categoría.</summary>
     [HttpGet("{id:guid}")]
     [ProducesResponseType<CategoryDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, MediaTypes.ProblemJson)]
     public async Task<ActionResult<CategoryDto>> Get(Guid id, CancellationToken cancellationToken) =>
         Ok(await categories.GetAsync(id, cancellationToken));
 
@@ -45,7 +45,7 @@ public sealed class CategoriesController(CategoryService categories) : Controlle
     [Produces("image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, MediaTypes.ProblemJson)]
     public async Task<IActionResult> GetPicture(Guid id, CancellationToken cancellationToken)
     {
         var picture = await categories.GetPictureAsync(id, cancellationToken);

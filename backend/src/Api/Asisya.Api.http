@@ -1,0 +1,52 @@
+@host = http://localhost:8080
+# Pega aquí el accessToken que devuelve el inicio de sesión.
+@token = TOKEN
+
+### Inicio de sesión (cuentas de demostración: admin, editor, lector, servicio)
+POST {{host}}/Auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "Admin123!" }
+
+### Crear la categoría SERVIDORES
+POST {{host}}/Category
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "SERVIDORES", "description": "Infraestructura física" }
+
+### Crear la categoría CLOUD
+POST {{host}}/Category
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "CLOUD", "description": "Servicios elásticos" }
+
+### Cargar 100.000 productos y esperar el resultado
+POST {{host}}/Product
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "count": 100000, "categories": ["SERVIDORES", "CLOUD"], "mode": "sync" }
+
+### Cargar en segundo plano (responde 202 con la dirección del trabajo en Location)
+POST {{host}}/Product
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "count": 20000, "mode": "async" }
+
+### Listar con paginación, búsqueda, filtros y orden
+GET {{host}}/Products?page=1&pageSize=10&search=atlas&categoryName=CLOUD&sortBy=price&descending=false
+Authorization: Bearer {{token}}
+
+### Proveedores disponibles
+GET {{host}}/Supplier
+Authorization: Bearer {{token}}
+
+### Categorías
+GET {{host}}/Category
+Authorization: Bearer {{token}}
+
+### Estado del servicio y de sus dependencias
+GET {{host}}/health/ready

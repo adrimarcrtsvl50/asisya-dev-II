@@ -43,6 +43,12 @@ public static class PlatformExtensions
                 {
                     formatter.SupportedMediaTypes.Remove("text/json");
                 }
+
+                foreach (var formatter in options.InputFormatters.OfType<SystemTextJsonInputFormatter>())
+                {
+                    formatter.SupportedMediaTypes.Remove("text/json");
+                    formatter.SupportedMediaTypes.Remove("application/*+json");
+                }
             })
             .ConfigureApiBehaviorOptions(options =>
                 options.InvalidModelStateResponseFactory = InvalidModelStateResponse.Create);

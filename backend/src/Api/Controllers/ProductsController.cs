@@ -17,7 +17,7 @@ public sealed class ProductsController(ProductService products) : ControllerBase
     /// <remarks>Los parámetros no válidos (orden desconocido, rangos invertidos, tamaño fuera de 1–100) responden 400.</remarks>
     [HttpGet]
     [ProducesResponseType<PagedResultDto<ProductListItemDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, MediaTypes.ProblemJson)]
     public async Task<ActionResult<PagedResultDto<ProductListItemDto>>> List([FromQuery] ProductQuery query, CancellationToken cancellationToken) =>
         Ok(await products.SearchAsync(query, cancellationToken));
 
@@ -26,7 +26,7 @@ public sealed class ProductsController(ProductService products) : ControllerBase
     [HttpGet("{id:guid}")]
     [ProducesResponseType<ProductDetailDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, MediaTypes.ProblemJson)]
     public async Task<ActionResult<ProductDetailDto>> Get(Guid id, CancellationToken cancellationToken)
     {
         var product = await products.GetAsync(id, cancellationToken);
@@ -44,7 +44,7 @@ public sealed class ProductsController(ProductService products) : ControllerBase
     [HttpPost]
     [Authorize(Policy = Policies.CatalogWrite)]
     [ProducesResponseType<ProductDetailDto>(StatusCodes.Status201Created)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, MediaTypes.ProblemJson)]
     public async Task<ActionResult<ProductDetailDto>> Create([FromBody] CreateProductRequestDto request, CancellationToken cancellationToken)
     {
         var created = await products.CreateAsync(request, cancellationToken);
@@ -59,9 +59,9 @@ public sealed class ProductsController(ProductService products) : ControllerBase
     [HttpPut("{id:guid}")]
     [Authorize(Policy = Policies.CatalogWrite)]
     [ProducesResponseType<ProductDetailDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, MediaTypes.ProblemJson)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, MediaTypes.ProblemJson)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed, MediaTypes.ProblemJson)]
     public async Task<ActionResult<ProductDetailDto>> Update(Guid id, [FromBody] UpdateProductRequestDto request, CancellationToken cancellationToken)
     {
         var expectedVersions = EntityTags.ParseVersions(Request.Headers.IfMatch);
@@ -74,8 +74,8 @@ public sealed class ProductsController(ProductService products) : ControllerBase
     [HttpDelete("{id:guid}")]
     [Authorize(Policy = Policies.CatalogWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, MediaTypes.ProblemJson)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, MediaTypes.ProblemJson)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         await products.DeleteAsync(id, cancellationToken);

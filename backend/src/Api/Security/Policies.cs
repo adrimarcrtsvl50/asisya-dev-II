@@ -19,3 +19,9 @@ public static class RateLimitPolicies
 
     public const string Bulk = "bulk";
 }
+
+public static class MediaTypes
+{
+    /// <summary>Tipo de contenido de todas las respuestas de error (RFC 9457).</summary>
+    public const string ProblemJson = "application/problem+json";
+}

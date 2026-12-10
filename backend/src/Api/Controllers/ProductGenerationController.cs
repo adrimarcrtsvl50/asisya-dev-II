@@ -24,8 +24,8 @@ public sealed class ProductGenerationController(BulkProductService bulk) : Contr
     [EnableRateLimiting(RateLimitPolicies.Bulk)]
     [ProducesResponseType<BulkOperationResponseDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<BulkOperationResponseDto>(StatusCodes.Status202Accepted)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, MediaTypes.ProblemJson)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests, MediaTypes.ProblemJson)]
     public async Task<ActionResult<BulkOperationResponseDto>> Generate([FromBody] GenerateProductsRequestDto request, CancellationToken cancellationToken)
     {
         var result = await bulk.GenerateAsync(request, User.Identity?.Name ?? "desconocido", cancellationToken);
@@ -39,14 +39,14 @@ public sealed class ProductGenerationController(BulkProductService bulk) : Contr
     [EnableRateLimiting(RateLimitPolicies.Bulk)]
     [RequestSizeLimit(MaxBatchBodyBytes)]
     [ProducesResponseType<BulkOperationResponseDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, MediaTypes.ProblemJson)]
     public async Task<ActionResult<BulkOperationResponseDto>> CreateBatch([FromBody] CreateProductsBatchRequestDto request, CancellationToken cancellationToken) =>
         Ok(await bulk.CreateBatchAsync(request, cancellationToken));
 
     /// <summary>Consulta el estado de una carga en segundo plano.</summary>
     [HttpGet("jobs/{id:guid}")]
     [ProducesResponseType<BulkJobDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, MediaTypes.ProblemJson)]
     public async Task<ActionResult<BulkJobDto>> GetJob(Guid id, CancellationToken cancellationToken) =>
         Ok(await bulk.GetJobAsync(id, cancellationToken));
 }
