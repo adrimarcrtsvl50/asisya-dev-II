@@ -113,6 +113,30 @@ describe("listado de productos", () => {
     await waitFor(() => expect(last()).toMatchObject({ pageSize: "50", page: "1" }));
   });
 
+  it("no consulta con menos de tres letras o números seguidos y lo explica", async () => {
+    signIn("Reader");
+    const requests = trackListRequests(() => page([product()]));
+    const { user } = renderApp("/productos");
+    await screen.findByText("ProLiant bogota-1");
+    const hint = "Escribe al menos 3 letras o números seguidos para buscar.";
+
+    for (const text of ["1U", "a-b", "%%%"]) {
+      await user.clear(screen.getByLabelText("Buscar"));
+      await user.type(screen.getByLabelText("Buscar"), text);
+      await user.click(screen.getByRole("button", { name: "Buscar" }));
+      expect(await screen.findByText(hint)).toBeInTheDocument();
+    }
+
+    expect(requests).toHaveLength(1);
+
+    await user.clear(screen.getByLabelText("Buscar"));
+    await user.type(screen.getByLabelText("Buscar"), "señal");
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+
+    await waitFor(() => expect(requests.at(-1)!.get("search")).toBe("señal"));
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+  });
+
   it("avisa cuando no hay resultados y cuando la consulta falla", async () => {
     signIn("Admin");
     server.use(http.get(api("/Products"), () => HttpResponse.json(page([]))));

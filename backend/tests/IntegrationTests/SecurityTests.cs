@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Asisya.Application.Abstractions.Security;
 using Asisya.Application.Dtos;
 using Asisya.Domain.Entities;
 using Asisya.Domain.Security;
+using Asisya.Infrastructure.Persistence;
 using Asisya.Infrastructure.Security;
 using Asisya.IntegrationTests.Support;
 using FluentAssertions;
@@ -74,6 +76,41 @@ public sealed class SecurityTests(StackFixture stack) : IntegrationTest(stack)
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         (await client.GetAsync("/Products")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task A_username_with_wildcard_characters_only_matches_itself()
+    {
+        const string Username = "ana_perez";
+        const string Lookalike = "anaXperez";
+        const string Password = "Clave-de-prueba-1";
+        const string LookalikePassword = "Clave-de-prueba-2";
+        using var client = Api.Anonymous();
+
+        await using (var scope = Api.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AsisyaDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+            db.Users.Add(UserAccount.Create(Guid.NewGuid(), Lookalike, hasher.Hash(LookalikePassword), Roles.Admin, DateTime.UtcNow));
+            db.Users.Add(UserAccount.Create(Guid.NewGuid(), Username, hasher.Hash(Password), Roles.Reader, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var own = await ReadAsync<LoginResponse>(
+                await client.PostAsJsonAsync("/Auth/login", new { username = "ANA_PEREZ", password = Password }));
+            var borrowed = await client.PostAsJsonAsync("/Auth/login", new { username = Username, password = LookalikePassword });
+
+            own.Username.Should().Be(Username);
+            own.Role.Should().Be(Roles.Reader);
+            borrowed.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "el guion bajo no es un comodín que alcance a otra cuenta");
+        }
+        finally
+        {
+            // La tabla de cuentas se conserva entre pruebas: se retiran las cuentas creadas aquí.
+            await Stack.ExecuteAsync($"DELETE FROM users WHERE username IN ('{Username}', '{Lookalike}')");
+        }
     }
 
     [Fact]

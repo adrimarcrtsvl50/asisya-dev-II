@@ -14,6 +14,12 @@ public static class CatalogRules
 
     public const int MaxSearchLength = 100;
 
+    /// <summary>
+    /// Letras o números seguidos que debe traer una búsqueda. Es lo mínimo que un índice de trigramas
+    /// puede aprovechar: con menos, la consulta tendría que recorrer toda la tabla.
+    /// </summary>
+    public const int MinSearchRun = 3;
+
     public const int MaxBulkCategories = 20;
 
     public const int MaxPictureBytes = 150 * 1024;

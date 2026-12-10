@@ -66,8 +66,8 @@ public sealed class ProductRepository(AsisyaDbContext db) : IProductRepository
             // El texto del usuario se busca como literal. Cada columna tiene su índice de trigramas.
             var pattern = LikePattern.Contains(query.Search);
             products = products.Where(product =>
-                EF.Functions.ILike(product.ProductName, pattern) ||
-                EF.Functions.ILike(product.QuantityPerUnit, pattern));
+                EF.Functions.ILike(product.ProductName, pattern, LikePattern.EscapeCharacter) ||
+                EF.Functions.ILike(product.QuantityPerUnit, pattern, LikePattern.EscapeCharacter));
         }
 
         if (query.CategoryId is { } categoryId)
@@ -78,7 +78,7 @@ public sealed class ProductRepository(AsisyaDbContext db) : IProductRepository
         if (!string.IsNullOrEmpty(query.CategoryName))
         {
             var categoryName = LikePattern.Exact(query.CategoryName);
-            products = products.Where(product => EF.Functions.ILike(product.Category.Name, categoryName));
+            products = products.Where(product => EF.Functions.ILike(product.Category.Name, categoryName, LikePattern.EscapeCharacter));
         }
 
         if (query.MinPrice is { } minPrice)

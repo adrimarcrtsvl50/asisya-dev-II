@@ -26,6 +26,14 @@ export type LoadedProduct = {
 
 export const DEFAULT_CATEGORIES = ["SERVIDORES", "CLOUD"];
 
+/**
+ * La API solo acepta búsquedas con al menos tres letras o números seguidos: es lo mínimo que su
+ * índice de texto puede aprovechar. Se comprueba aquí para avisar sin hacer la solicitud.
+ */
+export function isSearchable(text: string): boolean {
+  return /[\p{L}\p{N}]{3}/u.test(text);
+}
+
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await httpClient.get<T>(path, { signal });
   return response.data;

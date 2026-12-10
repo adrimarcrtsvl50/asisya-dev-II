@@ -133,12 +133,51 @@ public sealed class ProductQueryTests(StackFixture stack) : IntegrationTest(stac
     }
 
     [Theory]
-    [InlineData("%25")]
-    [InlineData("_")]
-    [InlineData("%25%25")]
     [InlineData("Atlas%25")]
+    [InlineData("%25bogota")]
+    [InlineData("Atl%25s")]
+    [InlineData("bog_ta")]
     public async Task Search_treats_wildcard_characters_as_plain_text(string search) =>
         (await ListAsync($"?search={search}")).TotalCount.Should().Be(0, "ningún producto contiene ese texto literal");
+
+    [Fact]
+    public async Task Search_finds_names_that_contain_wildcard_characters_literally()
+    {
+        await CreateProductAsync(_cloud.Id, "Disco 100% SSD_v2");
+        await CreateProductAsync(_cloud.Id, "Disco 1000 SSDxv2");
+
+        (await ListAsync("?search=100%25")).Items.Should().ContainSingle("el signo % no actúa como comodín")
+            .Which.ProductName.Should().Be("Disco 100% SSD_v2");
+        (await ListAsync("?search=SSD_v2")).Items.Should().ContainSingle("el guion bajo no actúa como comodín")
+            .Which.ProductName.Should().Be("Disco 100% SSD_v2");
+    }
+
+    [Fact]
+    public async Task The_category_name_filter_treats_wildcard_characters_as_plain_text()
+    {
+        var literal = await CreateCategoryAsync("EDGE_1");
+        var lookalike = await CreateCategoryAsync("EDGEX1");
+        await CreateProductAsync(literal.Id, "Nodo de borde literal");
+        await CreateProductAsync(lookalike.Id, "Nodo de borde parecido");
+
+        var page = await ListAsync("?categoryName=edge_1");
+
+        page.Items.Should().ContainSingle().Which.ProductName.Should().Be("Nodo de borde literal");
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("zq")]
+    [InlineData("1U")]
+    [InlineData("%25%25%25")]
+    [InlineData("a-b")]
+    public async Task A_search_the_text_index_cannot_serve_is_rejected(string search)
+    {
+        var problem = await ReadProblemAsync(await Admin.GetAsync($"/Products?search={search}"), HttpStatusCode.BadRequest);
+
+        problem.GetProperty("errors").GetProperty("search")[0].GetString()
+            .Should().Be("La búsqueda debe incluir al menos 3 letras o números seguidos.");
+    }
 
     [Fact]
     public async Task Search_results_reflect_new_products_at_once()

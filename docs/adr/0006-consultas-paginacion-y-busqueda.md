@@ -11,7 +11,11 @@ definido. Y una búsqueda con `ILIKE '%texto%'` sin índice recorre toda la tabl
 - **Orden total**: todo orden termina con `id` en la misma dirección. Cada orden permitido tiene su
   índice compuesto: `(created_at, id)`, `(unit_price, id)`, `(units_in_stock, id)` y `(product_name, id)`.
 - **Búsqueda**: índices GIN de trigramas (`pg_trgm`) sobre `product_name` y `quantity_per_unit`.
-  El planificador combina ambos (`BitmapOr`). Los caracteres `%` y `_` se tratan como texto.
+  El planificador combina ambos (`BitmapOr`). Los caracteres `%` y `_` se escapan y se buscan
+  como texto.
+- **Texto mínimo**: la búsqueda debe traer al menos tres letras o números seguidos. Con menos no
+  existe ningún trigrama y la consulta tendría que recorrer la tabla entera, así que la API
+  responde 400 en lugar de ejecutarla.
 - **Parámetros validados**: orden desconocido, rangos invertidos o `pageSize` fuera de 1 a 100
   responden 400 en lugar de corregirse en silencio.
 - La paginación es por número de página (`page`, `pageSize`) con el total, que es lo que pide la
@@ -32,5 +36,10 @@ definido. Y una búsqueda con `ILIKE '%texto%'` sin índice recorre toda la tabl
   1.000) también, porque el índice evita ordenar.
 - El recuento total (`COUNT`) se ejecuta en cada página no guardada en caché; con filtros muy
   amplios es la parte más cara de la consulta.
+- Un índice solo ayuda cuando el filtro descarta la mayor parte de la tabla. Si el texto buscado
+  aparece en una fracción grande de los productos (por ejemplo «rack», que está en la mitad),
+  PostgreSQL prefiere recorrer la tabla para contarlos y es la decisión correcta: hay que leer
+  esas filas de todos modos. A mucha mayor escala el total de una búsqueda tan amplia se acotaría
+  («más de 10.000 resultados») en lugar de contarse exacto.
 - Cada índice adicional encarece la escritura. La carga de 100.000 filas mantiene los diez índices
   de `products` y sigue en unos 3,5 s.

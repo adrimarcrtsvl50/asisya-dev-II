@@ -42,6 +42,16 @@ public sealed class CategoryTests(StackFixture stack) : IntegrationTest(stack)
     }
 
     [Fact]
+    public async Task A_name_with_wildcard_characters_only_collides_with_itself()
+    {
+        await CreateCategoryAsync("EDGE_1");
+
+        await ReadProblemAsync(await Admin.PostAsJsonAsync("/Category", new { name = "edge_1" }), HttpStatusCode.Conflict);
+        (await Admin.PostAsJsonAsync("/Category", new { name = "EDGEX1" })).StatusCode
+            .Should().Be(HttpStatusCode.Created, "el guion bajo de un nombre existente no es un comodín");
+    }
+
+    [Fact]
     public async Task The_database_itself_refuses_two_names_that_differ_only_in_case()
     {
         await CreateCategoryAsync("CLOUD");

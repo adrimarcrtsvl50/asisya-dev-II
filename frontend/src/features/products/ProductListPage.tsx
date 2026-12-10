@@ -5,7 +5,7 @@ import type { Category, ProductPage } from "../../services/types";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { count, isCancelled, money, problemMessage } from "../../shared/format";
 import { ProductDetailModal } from "./ProductDetailModal";
-import { productService, type ProductFilters } from "./productService";
+import { isSearchable, productService, type ProductFilters } from "./productService";
 
 const pageSizes = [5, 10, 20, 50, 100];
 
@@ -27,6 +27,7 @@ export function ProductListPage() {
   const [page, setPage] = useState<ProductPage | null>(null);
   const [filters, setFilters] = useState<ProductFilters>(initialFilters);
   const [searchText, setSearchText] = useState("");
+  const [searchHint, setSearchHint] = useState("");
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -66,7 +67,14 @@ export function ProductListPage() {
 
   function onSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    applyFilters({ search: searchText.trim() });
+    const text = searchText.trim();
+    if (text !== "" && !isSearchable(text)) {
+      setSearchHint("Escribe al menos 3 letras o números seguidos para buscar.");
+      return;
+    }
+
+    setSearchHint("");
+    applyFilters({ search: text });
   }
 
   async function confirmRemove() {
@@ -145,6 +153,12 @@ export function ProductListPage() {
         </select>
         <button type="submit">Buscar</button>
       </form>
+
+      {searchHint ? (
+        <p className="hint" role="status">
+          {searchHint}
+        </p>
+      ) : null}
 
       {error ? (
         <p className="error" role="alert">

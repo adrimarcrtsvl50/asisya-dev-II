@@ -317,14 +317,15 @@ Parámetros de `GET /Products`:
 | Parámetro | Valores | Por defecto |
 |---|---|---|
 | `page`, `pageSize` | página desde 1; tamaño de 1 a 100 | 1 y 20 |
-| `search` | texto en el nombre o en la cantidad por unidad, sin distinguir mayúsculas | — |
+| `search` | texto en el nombre o en la cantidad por unidad, sin distinguir mayúsculas; al menos 3 letras o números seguidos | — |
 | `categoryId`, `categoryName` | identificador o nombre exacto de la categoría | — |
 | `minPrice`, `maxPrice`, `minStock`, `maxStock` | rangos | — |
 | `discontinued` | `true` o `false` | — |
 | `sortBy`, `descending` | `createdAt`, `name`, `price`, `stock` | `createdAt`, `true` |
 
-Un parámetro no válido (orden desconocido, rango invertido, tamaño fuera de límites) responde 400;
-no se corrige en silencio.
+Un parámetro no válido (orden desconocido, rango invertido, tamaño fuera de límites, búsqueda
+demasiado corta) responde 400; no se corrige en silencio. La búsqueda exige tres letras o números
+seguidos porque es lo mínimo que su índice de texto puede aprovechar; `%` y `_` se buscan como texto.
 
 **Errores.** Todas las respuestas de error usan `application/problem+json` (RFC 9457) con `title`,
 `status`, `detail`, `traceId` y, en las validaciones, `errors` por campo en camelCase y en español.
@@ -362,7 +363,7 @@ Se aplica a 400, 401, 403, 404, 409, 412, 429 y 500.
 
 | Estrategia | Qué hace | Archivo |
 |---|---|---|
-| Inserción masiva | Un `COPY` binario dentro de una transacción; filas generadas de forma perezosa | [`ProductBulkWriter.cs`](backend/src/Infrastructure/Persistence/Repositories/ProductBulkWriter.cs), [`RandomProductFactory.cs`](backend/src/Application/Catalog/RandomProductFactory.cs) |
+| Inserción masiva | Un `COPY` binario dentro de una transacción; filas generadas de forma perezosa; tras una carga grande refresca las estadísticas de la tabla | [`ProductBulkWriter.cs`](backend/src/Infrastructure/Persistence/Repositories/ProductBulkWriter.cs), [`RandomProductFactory.cs`](backend/src/Application/Catalog/RandomProductFactory.cs) |
 | Lotes enviados por el cliente | `POST /Product/batch`, hasta 5.000 por solicitud, también con `COPY` | [`BulkProductService.cs`](backend/src/Application/Services/BulkProductService.cs) |
 | Cola durable | Tabla `bulk_jobs`, toma con `FOR UPDATE SKIP LOCKED`, arrendamiento y reintentos | [`BulkJobRepository.cs`](backend/src/Infrastructure/Persistence/Repositories/BulkJobRepository.cs) |
 | Procesamiento asíncrono | Trabajador en segundo plano en cada réplica | [`BulkJobWorker.cs`](backend/src/Infrastructure/Jobs/BulkJobWorker.cs) |
@@ -501,9 +502,9 @@ npm run build
 
 | Suite | Pruebas | Qué cubre |
 |---|---|---|
-| Unitarias (`backend/tests/UnitTests`) | 191 | Entidades, casos de uso, validadores, caché, manejo de errores y reglas de arquitectura. Cobertura de Domain + Application: 99 % de líneas (umbral del 90 %, falla la compilación si baja) |
-| Integración (`backend/tests/IntegrationTests`) | 121 | La API real contra PostgreSQL 16 y Redis 7: seguridad por rol, CRUD, consultas, carga masiva, trabajos durables, dos instancias, migraciones y rendimiento con 100.000 filas |
-| Frontend (`frontend/src/**/*.test.*`) | 73 | Sesión, interceptor, rutas protegidas, permisos por rol, listado, formularios y carga masiva, con la red simulada. Cobertura: 95 % de líneas (umbrales del 90 % en líneas y 80 % en ramas) |
+| Unitarias (`backend/tests/UnitTests`) | 206 | Entidades, casos de uso, validadores, caché, manejo de errores y reglas de arquitectura. Cobertura de Domain + Application: 99 % de líneas (umbral del 90 %, falla la compilación si baja) |
+| Integración (`backend/tests/IntegrationTests`) | 130 | La API real contra PostgreSQL 16 y Redis 7: seguridad por rol, CRUD, consultas, carga masiva, trabajos durables, dos instancias, migraciones y rendimiento con 100.000 filas |
+| Frontend (`frontend/src/**/*.test.*`) | 74 | Sesión, interceptor, rutas protegidas, permisos por rol, listado, formularios y carga masiva, con la red simulada. Cobertura: 95 % de líneas (umbrales del 90 % en líneas y 80 % en ramas) |
 | Carga (`tests/load/catalogo.js`) | — | Umbrales de latencia y errores con k6 |
 | Humo (`deploy/smoke.sh`) | — | El flujo de la prueba contra el stack de Compose |
 
@@ -553,6 +554,9 @@ pull request, con tres trabajos:
 - **La paginación es por número de página.** En páginas muy profundas de consultas muy amplias, el
   coste crece con el desplazamiento; la evolución natural es la paginación por cursor, que los
   índices actuales ya soportan.
+- **El total de una búsqueda muy amplia se cuenta exacto.** Si el texto aparece en una fracción
+  grande del catálogo, PostgreSQL recorre la tabla para contarlo (un índice no ayuda cuando hay que
+  leer la mitad de las filas). A mucha mayor escala ese total se acotaría en lugar de contarse.
 - **La cola de trabajos vive en la base principal.** Es suficiente para cargas ocasionales; con
   miles de trabajos por minuto convendría una cola dedicada.
 - **`COPY` y `xmin` son específicos de PostgreSQL.** Cambiar de motor exige otros adaptadores de

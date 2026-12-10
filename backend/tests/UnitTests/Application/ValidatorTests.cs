@@ -217,4 +217,36 @@ public sealed class ValidatorTests
         Errors(validator, new ProductQuery { PageSize = 0 }).Should().Equal("El tamaño de página debe estar entre 1 y 100.");
         Errors(validator, new ProductQuery { MinPrice = 10, MaxPrice = 10, MinStock = 0, MaxStock = 0 }).Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("zq")]
+    [InlineData("1U")]
+    [InlineData("a-b")]
+    [InlineData("ab cd")]
+    [InlineData("%%%")]
+    [InlineData("___")]
+    public void Query_rejects_a_search_the_text_index_cannot_serve(string search) =>
+        Errors(new ProductQueryValidator(), new ProductQuery { Search = search })
+            .Should().Equal("La búsqueda debe incluir al menos 3 letras o números seguidos.");
+
+    [Theory]
+    [InlineData("rack")]
+    [InlineData("1U rack")]
+    [InlineData("bogota-99996")]
+    [InlineData("R740")]
+    [InlineData("año")]
+    [InlineData("100%")]
+    [InlineData("_ssd_")]
+    public void Query_accepts_a_search_with_three_letters_or_digits_in_a_row(string search) =>
+        Errors(new ProductQueryValidator(), new ProductQuery { Search = search }).Should().BeEmpty();
+
+    [Fact]
+    public void Query_accepts_a_missing_or_blank_search()
+    {
+        var validator = new ProductQueryValidator();
+
+        Errors(validator, new ProductQuery { Search = null }).Should().BeEmpty();
+        Errors(validator, new ProductQuery { Search = "   " }).Should().BeEmpty("un texto en blanco equivale a no buscar");
+    }
 }

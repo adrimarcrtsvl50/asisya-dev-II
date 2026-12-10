@@ -25,7 +25,7 @@ public sealed class UserRepository(AsisyaDbContext db) : IUserRepository
         ArgumentNullException.ThrowIfNull(username);
 
         var pattern = LikePattern.Exact(username.Trim());
-        return db.Users.AsNoTracking().FirstOrDefaultAsync(user => EF.Functions.ILike(user.Username, pattern), cancellationToken);
+        return db.Users.AsNoTracking().FirstOrDefaultAsync(user => EF.Functions.ILike(user.Username, pattern, LikePattern.EscapeCharacter), cancellationToken);
     }
 }
 

@@ -25,7 +25,7 @@ public sealed class CategoryRepository(AsisyaDbContext db) : ICategoryRepository
         ArgumentNullException.ThrowIfNull(name);
 
         var pattern = LikePattern.Exact(name.Trim());
-        return db.Categories.AnyAsync(category => EF.Functions.ILike(category.Name, pattern), cancellationToken);
+        return db.Categories.AnyAsync(category => EF.Functions.ILike(category.Name, pattern, LikePattern.EscapeCharacter), cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken) =>

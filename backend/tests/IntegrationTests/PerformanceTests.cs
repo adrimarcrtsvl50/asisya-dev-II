@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using Asisya.Application.Dtos;
@@ -36,7 +37,10 @@ public sealed class PerformanceTests(StackFixture stack, ITestOutputHelper outpu
         (await Stack.ScalarAsync<long>($"SELECT count(*) FROM products WHERE category_id = '{servers.Id}'")).Should().Be(Volume / 2);
         (await Stack.ScalarAsync<long>($"SELECT count(*) FROM products WHERE category_id = '{cloud.Id}'")).Should().Be(Volume / 2);
 
-        await Stack.ExecuteAsync("ANALYZE products");
+        // La propia carga refresca las estadísticas de la tabla: los planes que se comprueban abajo
+        // valen desde la primera consulta, sin esperar al autovacuum.
+        (await Stack.ScalarAsync<long>("SELECT reltuples::bigint FROM pg_class WHERE relname = 'products'"))
+            .Should().BeCloseTo(Volume, 5_000);
 
         await Timed("Primera página (orden por defecto)", () => ListAsync("?pageSize=100"));
         await Timed("Página 1000 de 1000", async () => (await ListAsync("?page=1000&pageSize=100")).Items.Should().HaveCount(100));
@@ -58,13 +62,25 @@ public sealed class PerformanceTests(StackFixture stack, ITestOutputHelper outpu
         var stockSortPlan = await ExplainAsync("SELECT id FROM products ORDER BY units_in_stock, id LIMIT 100 OFFSET 500");
         stockSortPlan.Should().Contain("ix_products_units_in_stock_id").And.NotContain("Seq Scan");
 
-        var searchPlan = await ExplainAsync(
-            "SELECT count(*) FROM products WHERE product_name ILIKE '%bogota-99996%' OR quantity_per_unit ILIKE '%bogota-99996%'");
+        var searchPlan = await ExplainAsync(SearchCount("bogota-99996"));
         searchPlan.Should().Contain("BitmapOr")
             .And.Contain("ix_products_product_name_trgm")
             .And.Contain("ix_products_quantity_per_unit_trgm")
             .And.NotContain("Seq Scan");
+
+        // El texto más corto que acepta la API (tres letras o números seguidos) ya le basta al índice.
+        var shortestSearchPlan = await ExplainAsync(SearchCount("999"));
+        shortestSearchPlan.Should().Contain("ix_products_product_name_trgm").And.NotContain("Seq Scan");
+
+        // Con menos no hay trigrama posible: por eso la API lo rechaza en lugar de recorrer la tabla.
+        var unindexablePlan = await ExplainAsync(SearchCount("99"));
+        unindexablePlan.Should().Contain("Seq Scan");
+        (await Admin.GetAsync("/Products?search=99")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
+
+    /// <summary>La misma condición que genera la búsqueda de la API, con su carácter de escape.</summary>
+    private static string SearchCount(string text) =>
+        $"SELECT count(*) FROM products WHERE product_name ILIKE '%{text}%' ESCAPE '\\' OR quantity_per_unit ILIKE '%{text}%' ESCAPE '\\'";
 
     private async Task Timed(string label, Func<Task> action)
     {

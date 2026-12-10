@@ -4,6 +4,7 @@ using Asisya.Application.Common;
 using Asisya.Domain.Entities;
 using Asisya.Domain.Enums;
 using Asisya.Infrastructure.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -14,8 +15,11 @@ namespace Asisya.Infrastructure.Persistence.Repositories;
 /// único <c>COPY</c> por carga. Los productos se envían a medida que se generan, sin acumularlos en memoria.
 /// Si algo falla antes del <c>COMMIT</c>, no queda ninguna fila.
 /// </summary>
-public sealed class ProductBulkWriter(NpgsqlDataSource dataSource) : IProductBulkWriter
+public sealed class ProductBulkWriter(NpgsqlDataSource dataSource, ILogger<ProductBulkWriter> logger) : IProductBulkWriter
 {
+    /// <summary>A partir de este tamaño, la carga refresca las estadísticas de la tabla al terminar.</summary>
+    public const int RefreshStatisticsFrom = 10_000;
+
     private const string CopyCommand =
         "COPY products (id, product_name, supplier_id, category_id, quantity_per_unit, unit_price, units_in_stock, "
         + "units_on_order, reorder_level, discontinued, created_at) FROM STDIN (FORMAT BINARY)";
@@ -41,6 +45,7 @@ public sealed class ProductBulkWriter(NpgsqlDataSource dataSource) : IProductBul
         var inserted = await CopyAsync(connection, products, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+        await RefreshStatisticsAsync(connection, inserted, cancellationToken);
         CatalogMetrics.BulkLoad(inserted, watch.Elapsed.TotalMilliseconds);
         return inserted;
     }
@@ -77,8 +82,32 @@ public sealed class ProductBulkWriter(NpgsqlDataSource dataSource) : IProductBul
         }
 
         await transaction.CommitAsync(cancellationToken);
+        await RefreshStatisticsAsync(connection, inserted, cancellationToken);
         CatalogMetrics.BulkLoad(inserted, watch.Elapsed.TotalMilliseconds);
         return new BulkJobWriteResult(true, inserted, watch.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// Tras una carga grande, las estadísticas con las que PostgreSQL elige los planes quedan desfasadas
+    /// hasta que pasa el autovacuum. Se refrescan aquí para que las consultas siguientes ya usen los
+    /// índices. La carga está confirmada antes de este paso: si falla, solo se registra.
+    /// </summary>
+    private async Task RefreshStatisticsAsync(NpgsqlConnection connection, int inserted, CancellationToken cancellationToken)
+    {
+        if (inserted < RefreshStatisticsFrom)
+        {
+            return;
+        }
+
+        try
+        {
+            await using var command = new NpgsqlCommand("ANALYZE products", connection);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is NpgsqlException or OperationCanceledException)
+        {
+            logger.LogWarning(exception, "No se pudieron refrescar las estadísticas de products tras la carga.");
+        }
     }
 
     private static async Task<int> CopyAsync(

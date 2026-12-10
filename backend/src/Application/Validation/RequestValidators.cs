@@ -168,7 +168,9 @@ public sealed class ProductQueryValidator : AbstractValidator<ProductQuery>
 
         RuleFor(query => query.Search)
             .MaximumLength(CatalogRules.MaxSearchLength)
-            .WithMessage($"La búsqueda admite hasta {CatalogRules.MaxSearchLength} caracteres.");
+            .WithMessage($"La búsqueda admite hasta {CatalogRules.MaxSearchLength} caracteres.")
+            .Must(search => string.IsNullOrWhiteSpace(search) || ProductQuery.IsSearchable(search))
+            .WithMessage($"La búsqueda debe incluir al menos {CatalogRules.MinSearchRun} letras o números seguidos.");
 
         RuleFor(query => query.CategoryName)
             .MaximumLength(Category.NameMaxLength)

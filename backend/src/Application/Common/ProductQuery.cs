@@ -35,7 +35,10 @@ public sealed class ProductQuery
     /// <summary>Registros por página, entre 1 y 100.</summary>
     public int PageSize { get; set; } = CatalogRules.DefaultPageSize;
 
-    /// <summary>Texto a buscar en el nombre o en la cantidad por unidad, sin distinguir mayúsculas.</summary>
+    /// <summary>
+    /// Texto a buscar en el nombre o en la cantidad por unidad, sin distinguir mayúsculas.
+    /// Debe incluir al menos 3 letras o números seguidos.
+    /// </summary>
     public string? Search { get; set; }
 
     public Guid? CategoryId { get; set; }
@@ -62,6 +65,25 @@ public sealed class ProductQuery
     public bool IsCacheable => string.IsNullOrEmpty(Search);
 
     public static bool IsKnownSort(string? sortBy) => sortBy is not null && SortFields.ContainsKey(sortBy.Trim());
+
+    /// <summary>
+    /// Indica si el texto se puede buscar con el índice: necesita al menos
+    /// <see cref="CatalogRules.MinSearchRun"/> letras o números seguidos.
+    /// </summary>
+    public static bool IsSearchable(string? search)
+    {
+        var run = 0;
+        foreach (var character in search ?? string.Empty)
+        {
+            run = char.IsLetterOrDigit(character) ? run + 1 : 0;
+            if (run >= CatalogRules.MinSearchRun)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public ProductSortField ResolveSort() =>
         SortFields.TryGetValue(SortBy.Trim(), out var field) ? field : ProductSortField.CreatedAt;
