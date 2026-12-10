@@ -9,9 +9,11 @@ export function LoginPage() {
   const { isAuthenticated, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -24,8 +26,14 @@ export function LoginPage() {
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setPending(true);
     setError("");
+    if (!username.trim() || !password) {
+      setError("Escribe el usuario y la contraseña.");
+      (username.trim() ? passwordRef : usernameRef).current?.focus();
+      return;
+    }
+
+    setPending(true);
     try {
       await login(username.trim(), password);
       await navigate(destination, { replace: true });
@@ -41,41 +49,48 @@ export function LoginPage() {
   return (
     <section className="login">
       <div className="login-panel">
-        <p className="brand-kicker">Asisya · Dev II</p>
-        <h2>El catálogo cabe en una sesión.</h2>
-        <p>Inicia sesión con tu cuenta para gestionar el inventario de SERVIDORES y CLOUD.</p>
+        <p className="brand-kicker">Asisya</p>
+        <h2>Entra al catálogo.</h2>
+        <p>Gestiona el inventario de SERVIDORES y CLOUD.</p>
       </div>
       <form className="card login-form" onSubmit={onSubmit} noValidate>
         <h3>Ingreso</h3>
-        <label>
-          <span>Usuario</span>
+        <div className="field">
+          <label htmlFor="username">Usuario</label>
           <input
+            id="username"
+            ref={usernameRef}
             value={username}
             onChange={(event) => setUsername(event.target.value)}
             autoComplete="username"
             required
           />
-        </label>
-        <label>
-          <span>Contraseña</span>
-          <input
-            ref={passwordRef}
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            required
-          />
-        </label>
+        </div>
+        <div className="field">
+          <label htmlFor="password">Contraseña</label>
+          <span className="password-field">
+            <input
+              id="password"
+              ref={passwordRef}
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              required
+            />
+            <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword((current) => !current)}>
+              {showPassword ? "Ocultar" : "Mostrar"}
+            </button>
+          </span>
+        </div>
         {error ? (
           <p className="error" role="alert">
             {error}
           </p>
         ) : null}
-        <button type="submit" disabled={pending || !username.trim() || !password}>
-          {pending ? "Ingresando..." : "Iniciar sesión"}
+        <button type="submit" disabled={pending}>
+          {pending ? "Ingresando…" : "Iniciar sesión"}
         </button>
-        <p className="hint">Cuentas de demostración: admin, editor, lector y servicio.</p>
       </form>
     </section>
   );
@@ -91,5 +106,5 @@ function loginErrorMessage(error: unknown): string {
     return "Demasiados intentos. Espera un minuto antes de volver a probar.";
   }
 
-  return "Usuario o contraseña incorrectos.";
+  return "Usuario o contraseña incorrectos. Vuelve a escribir la contraseña.";
 }

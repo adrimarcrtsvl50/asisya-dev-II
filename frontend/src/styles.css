@@ -370,9 +370,33 @@ dd {
   align-content: end;
 }
 .login-panel h2 {
-  font-size: 4rem;
-  max-width: 10ch;
+  font-size: 3.4rem;
+  max-width: 12ch;
   margin-bottom: 1rem;
+}
+.login-form .field {
+  display: grid;
+  gap: 0.35rem;
+}
+.login-form .field input {
+  margin-top: 0;
+}
+.password-field {
+  position: relative;
+}
+.password-field input {
+  padding-right: 5.5rem;
+}
+.login-form .password-field button {
+  position: absolute;
+  right: 0.35rem;
+  bottom: 0.35rem;
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #0f5f5a;
+  padding: 0.35rem 0.55rem;
 }
 .login-form {
   margin: auto;

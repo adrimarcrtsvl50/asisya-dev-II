@@ -59,7 +59,9 @@ describe("inicio de sesión", () => {
 
     await fillAndSubmit(user, "admin", "mala");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Usuario o contraseña incorrectos.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Usuario o contraseña incorrectos. Vuelve a escribir la contraseña."
+    );
     expect(screen.getByLabelText("Contraseña")).toHaveValue("");
     expect(screen.getByLabelText("Contraseña")).toHaveFocus();
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
@@ -78,9 +80,12 @@ describe("inicio de sesión", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("No se pudo conectar"));
   });
 
-  it("no permite enviar el formulario vacío", async () => {
-    renderApp("/login");
+  it("pide usuario y contraseña si el formulario se envía vacío", async () => {
+    const { user } = renderApp("/login");
 
-    expect(await screen.findByRole("button", { name: "Iniciar sesión" })).toBeDisabled();
+    await user.click(await screen.findByRole("button", { name: "Iniciar sesión" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Escribe el usuario y la contraseña.");
+    expect(screen.getByLabelText("Usuario")).toHaveFocus();
   });
 });
