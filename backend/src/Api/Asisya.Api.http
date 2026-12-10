@@ -1,0 +1,6 @@
+@Asisya.Api_HostAddress = http://localhost:5197
+
+GET {{Asisya.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
