@@ -7,27 +7,20 @@
 ## Decisión
 
 - `net10.0`, la versión con soporte extendido vigente, fijada en `backend/global.json`.
-- Versiones de todos los paquetes en un solo archivo (`Directory.Packages.props`) y una única
-  fuente de paquetes (`nuget.config`).
-- `Directory.Build.props` activa los analizadores recomendados, exige el estilo de `.editorconfig`
-  al compilar y trata las advertencias como errores. `dotnet format --verify-no-changes` es una
-  puerta del CI.
-- Las vulnerabilidades conocidas de los paquetes (avisos NU1901 a NU1904 de NuGet), directas o
-  transitivas, se muestran en cada compilación local sin romperla y son un **error en el CI**
-  (`dotnet restore -p:AuditoriaEstricta=true`), que además se ejecuta una vez por semana. Así un
-  aviso nuevo no impide a nadie compilar una corrección, pero tampoco llega a `main` ni pasa
-  inadvertido.
-- Las versiones del archivo central valen también para los paquetes transitivos: cuando uno llega
-  con una vulnerabilidad, se fija ahí su versión corregida.
+- Todas las versiones de paquetes van en `Directory.Packages.props`. Hay una sola fuente: `nuget.config`.
+- `Directory.Build.props` activa los analizadores recomendados, exige el estilo de `.editorconfig` al compilar y trata las advertencias como errores.
+- `dotnet format --verify-no-changes` es una puerta del CI.
+- Los avisos NU1901 a NU1904 (vulnerabilidades directas o transitivas) se muestran en cada compilación local y no la rompen.
+- En el CI son un error: `dotnet restore -p:AuditoriaEstricta=true`. Ese paso también corre una vez por semana.
+- Un aviso nuevo no impide compilar una corrección. Tampoco llega a `main` ni pasa inadvertido.
+- Las versiones del archivo central valen también para los paquetes transitivos. Si uno llega con vulnerabilidad, ahí se fija la versión corregida.
 
 ## Alternativas
 
-- **.NET 11**: es una versión de soporte corto; no conviene para algo que debe mantenerse.
-- **Versiones en cada proyecto**: seis proyectos terminan con versiones distintas del mismo paquete.
+- **.NET 11:** soporte corto. No conviene para algo que debe mantenerse.
+- **Versiones en cada proyecto:** seis proyectos acaban con versiones distintas del mismo paquete.
 
 ## Consecuencias
 
-- Un SDK más nuevo de la misma versión puede traer analizadores nuevos y hacer fallar el CI con
-  código que antes pasaba. Es deliberado: el aviso aparece en el momento de actualizar.
-- La imagen de ejecución es `aspnet:10.0-alpine`; como no trae datos de culturas, todos los
-  mensajes de validación están escritos en el código, en español.
+- Un SDK más nuevo de la misma versión puede traer analizadores nuevos y hacer fallar el CI con código que antes pasaba. Es deliberado: el aviso aparece al actualizar.
+- La imagen de ejecución es `aspnet:10.0-alpine`. No trae datos de culturas, así que los mensajes de validación están escritos en el código, en español.

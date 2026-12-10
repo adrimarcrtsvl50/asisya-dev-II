@@ -4,9 +4,7 @@
 
 Repositorio: https://github.com/adrimarcrtsvl50/asisya-dev-II
 
-Solución de la prueba técnica «Desarrollador II»: una API REST en **.NET 10** con arquitectura por
-capas, **PostgreSQL**, autenticación **JWT** y una SPA en **React**, lista para levantarse con un
-solo comando y para escalar a varias réplicas.
+API REST de la prueba «Desarrollador II»: **.NET 10**, capas, **PostgreSQL**, **JWT** y una SPA en **React**. Un comando la levanta. La API escala a varias réplicas.
 
 - [Inicio rápido](#inicio-rápido)
 - [Recorrido de la prueba: SERVIDORES, CLOUD y 100.000 productos](#recorrido-de-la-prueba)
@@ -23,7 +21,7 @@ solo comando y para escalar a varias réplicas.
 
 ## Inicio rápido
 
-Solo hace falta Docker (con Compose v2).
+Hace falta Docker con Compose v2.
 
 ```bash
 git clone https://github.com/adrimarcrtsvl50/asisya-dev-II.git
@@ -31,7 +29,7 @@ cd asisya-dev-II
 docker compose up --build
 ```
 
-El primer arranque compila las imágenes, crea el esquema y siembra las cuentas iniciales.
+El primer arranque compila las imágenes, crea el esquema y siembra las cuentas.
 
 | Qué | Dirección |
 |---|---|
@@ -49,19 +47,19 @@ Cuentas de demostración (definidas en [`deploy/demo.env`](deploy/demo.env)):
 | `lector` | `Lector123!` | Reader | Solo consultar |
 | `servicio` | `Servicio123!` | Service | Consultar y lanzar cargas masivas (procesos internos) |
 
-Con **tres réplicas** de la API repartidas por el nginx de borde:
+Tres réplicas de la API, repartidas por el nginx de borde:
 
 ```bash
 docker compose up --build --scale backend=3
 ```
 
-Comprobación automática del stack levantado (inicio de sesión, categorías, carga, listado, detalle y SPA):
+Comprueba el stack (inicio de sesión, categorías, carga, listado, detalle y SPA):
 
 ```bash
 bash deploy/smoke.sh
 ```
 
-Si los puertos 3000, 8080 o 5432 están ocupados, crea un archivo `.env` en la raíz y vuelve a levantar:
+Si 3000, 8080 o 5432 están ocupados, crea `.env` en la raíz y vuelve a levantar:
 
 ```bash
 WEB_PORT=13000
@@ -69,15 +67,15 @@ API_PORT=18080
 DB_PORT=15432
 ```
 
-En ese caso las direcciones cambian (`http://localhost:13000`, `http://localhost:18080`) y la
-comprobación se lanza con `bash deploy/smoke.sh http://localhost:18080 http://localhost:13000`.
+Las direcciones pasan a `http://localhost:13000` y `http://localhost:18080`. La comprobación:
 
-Para detener: `docker compose down` (añade `-v` para borrar también los datos).
+`bash deploy/smoke.sh http://localhost:18080 http://localhost:13000`
+
+Para detener: `docker compose down`. Añade `-v` para borrar también los datos.
 
 ## Recorrido de la prueba
 
-El flujo que pide el enunciado, con `curl`. Lo mismo se puede hacer desde Swagger (botón
-**Authorize**) o desde la aplicación web con el usuario `admin` (menú **Carga masiva**).
+El flujo del enunciado, con `curl`. También desde Swagger (**Authorize**) o desde la web con `admin` (menú **Carga masiva**).
 
 ```bash
 API=http://localhost:8080
@@ -110,13 +108,13 @@ curl -s -i -X POST "$API/Product" -H "$AUTH" -H 'Content-Type: application/json'
   -d '{"count":100000,"mode":"async"}'
 ```
 
-Respuesta del paso 3, medida en el equipo descrito [más abajo](#cifras-medidas):
+Respuesta del paso 3, medida en el equipo de [Cifras medidas](#cifras-medidas):
 
 ```json
 {"status":"Completed","requestedCount":100000,"insertedCount":100000,"elapsedMilliseconds":3534,"strategy":"postgresql-binary-copy","jobId":null}
 ```
 
-Hay más ejemplos listos para ejecutar en [`backend/src/Api/Asisya.Api.http`](backend/src/Api/Asisya.Api.http).
+Más ejemplos: [`backend/src/Api/Asisya.Api.http`](backend/src/Api/Asisya.Api.http).
 
 ## Qué pide la prueba y dónde está
 
@@ -159,9 +157,11 @@ flowchart LR
     Api -. "solo para componer" .-> Inf
 ```
 
-Las flechas son dependencias de compilación. Application define los puertos
-([`Abstractions`](backend/src/Application/Abstractions)) e Infrastructure los implementa; Api solo
-conoce Infrastructure para registrar los servicios al arrancar.
+Las flechas son dependencias de compilación.
+
+- Application define los puertos en [`Abstractions`](backend/src/Application/Abstractions).
+- Infrastructure los implementa.
+- Api usa Infrastructure solo para registrar los servicios al arrancar.
 
 ### Despliegue
 
@@ -264,9 +264,12 @@ erDiagram
     }
 ```
 
-Índices de `products`: clave primaria, las dos claves foráneas, `(category_id, discontinued, unit_price)`,
-uno compuesto por cada orden permitido (`created_at`, `unit_price`, `units_in_stock` y
-`product_name`, todos con `id`) y dos GIN de trigramas para la búsqueda.
+Índices de `products`:
+
+- Clave primaria y las dos claves foráneas.
+- `(category_id, discontinued, unit_price)`.
+- Un compuesto por cada orden: `created_at`, `unit_price`, `units_in_stock` y `product_name`, todos con `id`.
+- Dos GIN de trigramas para la búsqueda.
 
 ### Estructura del repositorio
 
@@ -292,7 +295,7 @@ tests/load/             Prueba de carga con k6
 
 ## API
 
-Todas las rutas, salvo el inicio de sesión y la salud, exigen `Authorization: Bearer <token>`.
+Salvo el inicio de sesión y la salud, todas las rutas exigen `Authorization: Bearer <token>`.
 
 | Método y ruta | Rol | Descripción |
 |---|---|---|
@@ -323,59 +326,58 @@ Parámetros de `GET /Products`:
 | `discontinued` | `true` o `false` | — |
 | `sortBy`, `descending` | `createdAt`, `name`, `price`, `stock` | `createdAt`, `true` |
 
-Un parámetro no válido (orden desconocido, rango invertido, tamaño fuera de límites, búsqueda
-demasiado corta, caracteres de control) responde 400; no se corrige en silencio. La búsqueda exige
-tres letras o números seguidos porque es lo mínimo que su índice de texto puede aprovechar; `%` y
-`_` se buscan como texto. Una página más allá de la última devuelve la lista vacía con el total;
-si su desplazamiento, `(page − 1) × pageSize`, pasa de 2.147.483.647, responde 400.
+Consultas:
 
-**Textos.** Los cuerpos se envían como `application/json` en UTF-8; otro tipo u otro juego de
-caracteres responde 415. Los nombres, la cantidad por unidad y los términos de búsqueda no admiten
-caracteres de control (U+0000 incluido): responden 400 con el campo señalado. La descripción de una
-categoría sí admite saltos de línea y tabuladores.
+- Un parámetro no válido responde 400. No se corrige en silencio: orden desconocido, rango invertido, tamaño fuera de límites, búsqueda corta o caracteres de control.
+- La búsqueda pide tres letras o números seguidos: es el mínimo que aprovecha el índice de texto.
+- `%` y `_` se buscan como texto.
+- Una página más allá de la última devuelve la lista vacía y el total.
+- Si `(page − 1) × pageSize` pasa de 2.147.483.647, responde 400.
 
-**Errores.** Todas las respuestas de error usan `application/problem+json` (RFC 9457) con `type`,
-`title`, `status`, `detail`, `traceId` y, en las validaciones, `errors` por campo en camelCase y en
-español. Vale para los que devuelve la API (400, 401, 403, 404, 405, 409, 412, 415, 429 y 500) y
-para los que genera el nginx de borde antes de llegar a ella: 413 si el cuerpo pasa de 12 MB, 502 y
-504 si ninguna réplica responde, 400 y 414 ante una solicitud mal formada
-([`problem-pages.conf`](frontend/nginx/problem-pages.conf)).
+Textos:
 
-**Prefijo `/api`.** Las mismas rutas responden también bajo `/api`, que es como las publica la SPA.
-Los enlaces que devuelve la API (la cabecera `Location`, `pictureUrl` y `categoryPictureUrl`) llevan
-el prefijo con el que llegó la solicitud, así que se pueden seguir tal cual por cualquiera de los
-dos puertos.
+- Los cuerpos van en `application/json` y UTF-8. Otro tipo u otro juego de caracteres responde 415.
+- Nombres, cantidad por unidad y términos de búsqueda rechazan caracteres de control (U+0000 incluido) con 400 y el campo señalado.
+- La descripción de una categoría admite saltos de línea y tabuladores.
 
-**Cargas en segundo plano.** `GET /Product/jobs/{id}` informa `Queued`, `Running`, `Completed` o
-`Failed`. Un trabajo pasa a `Completed` solo después de invalidar la caché: quien lo ve terminado
-ya lee los productos nuevos en cualquier réplica. `startedAt` y `finishedAt` usan el reloj de la base.
+Errores:
 
-**Cabeceras.** `X-Correlation-Id` (se respeta la del cliente o se genera) en todas las respuestas;
-`X-Api-Version` opcional (la versión vigente es `1.0` y se anuncia en `api-supported-versions`);
-`ETag` en el detalle; compresión `br` o `gzip` según `Accept-Encoding`.
+- El cuerpo es `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`, `traceId`.
+- Las validaciones añaden `errors` por campo, en camelCase y en español.
+- La API lo usa en 400, 401, 403, 404, 405, 409, 412, 415, 429 y 500.
+- El nginx de borde usa el mismo formato antes de llegar a la API: 413 si el cuerpo pasa de 12 MB, 502 y 504 si ninguna réplica responde, 400 y 414 si la solicitud está mal formada ([`problem-pages.conf`](frontend/nginx/problem-pages.conf)).
+
+Prefijo `/api`:
+
+- Las mismas rutas responden también bajo `/api`. Así las publica la SPA.
+- `Location`, `pictureUrl` y `categoryPictureUrl` llevan el prefijo de la solicitud.
+- Esos enlaces se siguen igual por el puerto 3000 o el 8080.
+
+Cargas en segundo plano:
+
+- `GET /Product/jobs/{id}` informa `Queued`, `Running`, `Completed` o `Failed`.
+- Pasa a `Completed` solo después de invalidar la caché. Quien lo ve terminado ya lee los productos nuevos en cualquier réplica.
+- `startedAt` y `finishedAt` usan el reloj de la base.
+
+Cabeceras:
+
+- `X-Correlation-Id` en todas las respuestas: se respeta la del cliente o se genera.
+- `X-Api-Version` es opcional. La versión vigente es `1.0` y se anuncia en `api-supported-versions`.
+- `ETag` en el detalle.
+- Compresión `br` o `gzip` según `Accept-Encoding`.
 
 ## Seguridad
 
 - **JWT** firmado con HMAC-SHA256, con emisor, audiencia y vencimiento (120 minutos por defecto).
-- **Sin secretos en el código**: `appsettings.json` no contiene claves ni contraseñas. Fuera de
-  desarrollo la API **no arranca** si falta `Jwt__Key` (mínimo 32 caracteres). Los únicos valores
-  versionados son los de demostración para el arranque local: [`deploy/demo.env`](deploy/demo.env),
-  rotulado como tal, y el perfil de desarrollo de `launchSettings.json`.
-- **Autorización por políticas**: `catalog.read`, `catalog.write` y `catalog.bulk`.
-- **Contraseñas** con el algoritmo de ASP.NET Core Identity (PBKDF2 con sal).
-- **Límite de solicitudes**: inicio de sesión, 10 por minuto por dirección IP; cargas masivas, 10
-  por minuto por usuario. El 429 lleva `Retry-After` con la duración de la ventana, que es la
-  espera máxima posible.
-- **Dirección del cliente**: la API solo acepta `X-Forwarded-For` de las redes declaradas, y el nginx
-  de borde descarta el que venga de fuera, así que el límite por IP no se burla falseando la cabecera.
-- **Swagger** solo se publica en desarrollo o con `Swagger__Enabled=true` (activado en la demostración).
-- **Cabeceras**: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y una política de
-  contenido estricta en la API y en la SPA (sin scripts externos ni en línea).
-- **Contenedores sin privilegios**: la API corre como `app` y nginx como `nginx`; ambos funcionan
-  con el sistema de archivos de solo lectura.
-- **Frontend**: el token se guarda en `localStorage`, como pide la prueba, junto con su vencimiento;
-  una sesión vencida o un 401 cierran la sesión y llevan al inicio de sesión. La interfaz oculta lo
-  que el rol no puede hacer, pero quien decide es la API.
+- **Sin secretos en el código.** `appsettings.json` no trae claves ni contraseñas. Fuera de desarrollo la API no arranca si falta `Jwt__Key` (mínimo 32 caracteres). Los únicos valores versionados son los de demostración: [`deploy/demo.env`](deploy/demo.env) y el perfil de desarrollo de `launchSettings.json`.
+- **Autorización por políticas:** `catalog.read`, `catalog.write` y `catalog.bulk`.
+- **Contraseñas** con PBKDF2 y sal (ASP.NET Core Identity).
+- **Límite de solicitudes:** inicio de sesión, 10 por minuto por IP; cargas masivas, 10 por minuto por usuario. El 429 incluye `Retry-After` con la duración de la ventana.
+- **Dirección del cliente:** la API solo acepta `X-Forwarded-For` de las redes declaradas. El nginx de borde descarta el que venga de fuera.
+- **Swagger** solo en desarrollo, o con `Swagger__Enabled=true` (activado en la demostración).
+- **Cabeceras:** `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` y una política de contenido estricta en la API y en la SPA (sin scripts externos ni en línea).
+- **Contenedores sin privilegios:** la API corre como `app` y nginx como `nginx`, con el sistema de archivos de solo lectura.
+- **Frontend:** el token va en `localStorage`, como pide la prueba, junto con su vencimiento. Una sesión vencida o un 401 cierra la sesión y vuelve al inicio. La interfaz oculta lo que el rol no puede hacer; quien decide es la API.
 
 ## Rendimiento y escalabilidad
 
@@ -394,15 +396,14 @@ ya lee los productos nuevos en cualquier réplica. `startedAt` y `finishedAt` us
 
 ### Escalado horizontal
 
-La API no guarda nada en memoria que otra réplica necesite:
+La API no guarda en memoria nada que otra réplica necesite.
 
-- **Sesión**: el token JWT se valida en cualquier réplica con la misma clave.
-- **Caché**: en Redis; una escritura invalida la región para todas.
-- **Trabajos**: en PostgreSQL; cualquier réplica toma el siguiente y, si muere, otra lo retoma.
-- **Esquema**: lo aplica el `migrator` una sola vez; las réplicas esperan a que termine
-  (`/health/ready` responde «no lista» con migraciones pendientes).
+- **Sesión:** cualquier réplica valida el JWT con la misma clave.
+- **Caché:** Redis. Una escritura invalida la región para todas.
+- **Trabajos:** PostgreSQL. Cualquier réplica toma el siguiente. Si muere, otra lo retoma.
+- **Esquema:** el `migrator` lo aplica una sola vez. Las réplicas esperan. Con migraciones pendientes, `/health/ready` responde «no lista».
 
-En local se escala con `docker compose up --scale backend=N`. En la nube el mismo diseño corresponde a:
+En local: `docker compose up --scale backend=N`. En la nube, el mismo diseño:
 
 | Pieza | En Compose | En la nube |
 |---|---|---|
@@ -413,15 +414,11 @@ En local se escala con `docker compose up --scale backend=N`. En la nube el mism
 | Caché | `redis` | Redis administrado |
 | Configuración | `deploy/demo.env` | Variables de entorno y gestor de secretos |
 
-[`deploy/k8s`](deploy/k8s) contiene manifiestos de ejemplo para Kubernetes: Deployment con sondas,
-autoescalado de 3 a 10 réplicas, presupuesto de interrupciones, Job de migración e Ingress. Se
-validan sin clúster con `kubeconform` (lo hace el CI).
+[`deploy/k8s`](deploy/k8s) trae manifiestos de ejemplo: Deployment con sondas, autoescalado de 3 a 10 réplicas, presupuesto de interrupciones, Job de migración e Ingress. El CI los valida con `kubeconform`, sin clúster.
 
 ### Cifras medidas
 
-Equipo: AMD Ryzen 7 9700X, 64 GB, Windows 11 con Docker Desktop; stack de Compose con 3 réplicas.
-Son cifras de un equipo de desarrollo, tomadas en varias corridas: sirven para comparar, no como
-compromiso.
+Equipo: AMD Ryzen 7 9700X, 64 GB, Windows 11 con Docker Desktop; stack de Compose con 3 réplicas. Son cifras de un equipo de desarrollo, de varias corridas: sirven para comparar, no como compromiso.
 
 | Operación | Resultado |
 |---|---|
@@ -444,17 +441,13 @@ Para reproducirlas, con el stack levantado:
 docker compose --profile carga run --rm k6
 ```
 
-El guion [`tests/load/catalogo.js`](tests/load/catalogo.js) completa el catálogo hasta 100.000
-productos, lanza lecturas y escrituras a la vez y **falla si no se cumplen sus umbrales**
-(p95 por operación y menos del 1 % de errores). Acepta `VUS`, `DURATION` y `SEED_COUNT`.
+[`tests/load/catalogo.js`](tests/load/catalogo.js) completa el catálogo hasta 100.000 productos, lanza lecturas y escrituras a la vez y falla si no cumple sus umbrales (p95 por operación y menos del 1 % de errores). Acepta `VUS`, `DURATION` y `SEED_COUNT`.
 
-Las pruebas de integración repiten la carga de 100.000 contra una base limpia y comprueban con
-`EXPLAIN` que las consultas usan los índices
-([`PerformanceTests.cs`](backend/tests/IntegrationTests/PerformanceTests.cs)).
+Las pruebas de integración repiten la carga de 100.000 contra una base limpia y comprueban con `EXPLAIN` que las consultas usan los índices ([`PerformanceTests.cs`](backend/tests/IntegrationTests/PerformanceTests.cs)).
 
 ## Configuración
 
-Toda la configuración llega por variables de entorno (en .NET, `__` separa los niveles).
+La configuración llega por variables de entorno. En .NET, `__` separa los niveles.
 
 | Variable | Para qué | Por defecto |
 |---|---|---|
@@ -473,15 +466,13 @@ Toda la configuración llega por variables de entorno (en .NET, `__` separa los 
 | `Diagnostics__InstanceHeader` | Añadir `X-Instance-Id` para ver qué réplica respondió | `false` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Destino de trazas y métricas | sin exportar |
 
-Contenedor `web`: `API_UPSTREAM` (servicio de la API, por defecto `backend:8080`),
-`TRUSTED_PROXY_CIDR` (red del balanceador que haya delante, si lo hay) y `ACCESS_LOG_SUCCESS`.
-El borde solo registra las solicitudes que no terminan bien (4xx, 5xx y las que el cliente
-abandona): nginx escribe cada línea en su salida estándar y espera a que se lea, de modo que
-registrar todo el tráfico lo ata a la velocidad de quien lo lee (una terminal con
-`docker compose up` en primer plano, por ejemplo). `ACCESS_LOG_SUCCESS=1` las registra todas.
+Contenedor `web`:
 
-Compose: `WEB_PORT`, `API_PORT` y `DB_PORT` cambian los puertos publicados. Un archivo `.env` en la
-raíz sobrescribe cualquier valor de `deploy/demo.env`.
+- `API_UPSTREAM`: servicio de la API. Por defecto, `backend:8080`.
+- `TRUSTED_PROXY_CIDR`: red del balanceador que haya delante, si lo hay.
+- `ACCESS_LOG_SUCCESS`: el borde solo registra lo que no termina bien (4xx, 5xx y abandonos). Nginx escribe cada línea en la salida estándar y espera a que se lea; registrar todo el tráfico lo ata a quien lo lee, por ejemplo `docker compose up` en primer plano. `ACCESS_LOG_SUCCESS=1` registra todas las solicitudes.
+
+Compose: `WEB_PORT`, `API_PORT` y `DB_PORT` cambian los puertos publicados. Un `.env` en la raíz sobrescribe `deploy/demo.env`.
 
 ## Desarrollo local
 
@@ -535,19 +526,20 @@ npm run build
 | Carga (`tests/load/catalogo.js`) | — | Umbrales de latencia y errores con k6 |
 | Humo (`deploy/smoke.sh`) | — | El flujo de la prueba contra el stack de Compose, los enlaces por la SPA y el formato de los errores del borde |
 
-Calidad estática: analizadores de .NET con las advertencias como errores, `dotnet format`, ESLint
-sin advertencias, Prettier y TypeScript estricto. Se usa una sola biblioteca de dobles (Moq).
+Calidad estática:
 
-Dependencias: un paquete con una vulnerabilidad conocida, directo o transitivo, se avisa en cada
-compilación local y es un error en el CI:
+- Analizadores de .NET, con las advertencias como errores.
+- `dotnet format`, ESLint sin advertencias, Prettier y TypeScript estricto.
+- Una sola biblioteca de dobles: Moq.
+
+Un paquete con vulnerabilidad conocida, directo o transitivo, se avisa en cada compilación local y es un error en el CI:
 
 ```bash
 cd backend
 dotnet restore AsisyaProducts.sln -p:AuditoriaEstricta=true
 ```
 
-Para repetir los mismos pasos del CI en contenedores Linux, sin instalar nada más que Docker
-(desde Git Bash en Windows, antepón `MSYS_NO_PATHCONV=1` a cada comando):
+Los mismos pasos del CI, en contenedores Linux. Solo hace falta Docker. Desde Git Bash en Windows, antepón `MSYS_NO_PATHCONV=1` a cada comando:
 
 ```bash
 # Backend
@@ -568,46 +560,23 @@ docker run --rm -v "$PWD/frontend:/repo:ro" node:26-alpine sh -c '
 
 ## Integración continua
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) se ejecuta en cada `push` a `main`, en cada
-pull request y una vez por semana (para detectar vulnerabilidades publicadas después del último
-cambio), con tres trabajos:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) corre en cada `push` a `main`, en cada pull request y una vez por semana (para detectar vulnerabilidades publicadas después del último cambio). Tres trabajos:
 
-1. **Backend**: restaurar exigiendo que ninguna dependencia tenga vulnerabilidades conocidas,
-   `dotnet format --verify-no-changes`, compilar con advertencias como errores, comprobar que el
-   modelo coincide con las migraciones, pruebas unitarias con umbral de cobertura y pruebas de
-   integración. Publica los resultados y la cobertura.
-2. **Frontend**: `npm ci`, Prettier, ESLint, TypeScript, pruebas con umbral de cobertura,
-   compilación y revisión de vulnerabilidades en las dependencias de producción.
-3. **Stack**: valida los manifiestos de Kubernetes, construye las imágenes, levanta Compose con
-   tres réplicas y ejecuta la prueba de humo exigiendo que las tres respondan.
+1. **Backend:** restaurar sin vulnerabilidades conocidas, `dotnet format --verify-no-changes`, compilar con advertencias como errores, comprobar que el modelo coincide con las migraciones, pruebas unitarias con umbral de cobertura y pruebas de integración. Publica resultados y cobertura.
+2. **Frontend:** `npm ci`, Prettier, ESLint, TypeScript, pruebas con umbral de cobertura, compilación y revisión de vulnerabilidades en las dependencias de producción.
+3. **Stack:** valida los manifiestos de Kubernetes, construye las imágenes, levanta Compose con tres réplicas y ejecuta la prueba de humo exigiendo que las tres respondan.
 
 ## Límites conocidos
 
-- **El límite de solicitudes se cuenta en cada réplica.** Con N réplicas el tope efectivo es hasta
-  N veces el configurado. Un límite global exacto va en el balanceador o en un contador compartido.
-- **No hay tokens de refresco ni revocación**: al vencer el token hay que iniciar sesión de nuevo.
-- **El token en `localStorage`** es lo que pide la prueba; en un producto real conviene una cookie
-  `HttpOnly` o un proveedor de identidad.
-- **La paginación es por número de página.** En páginas muy profundas de consultas muy amplias, el
-  coste crece con el desplazamiento; la evolución natural es la paginación por cursor, que los
-  índices actuales ya soportan.
-- **El total de una búsqueda muy amplia se cuenta exacto.** Si el texto aparece en una fracción
-  grande del catálogo, PostgreSQL recorre la tabla para contarlo (un índice no ayuda cuando hay que
-  leer la mitad de las filas). A mucha mayor escala ese total se acotaría en lugar de contarse.
-- **La cola de trabajos vive en la base principal.** Es suficiente para cargas ocasionales; con
-  miles de trabajos por minuto convendría una cola dedicada.
-- **Si una réplica pierde el acceso a Redis y las demás no**, las escrituras que atienda esa réplica
-  no pueden invalidar la caché compartida: las otras podrían servir datos anteriores hasta que
-  caduquen (1 minuto los listados, 5 los detalles) o hasta que la réplica vuelva a conectar. Cuando
-  Redis cae para todas, se sirve sin caché y al volver se descarta lo que tenía guardado.
-- **Un trabajo ya cargado cuyo titular muere antes de cerrarlo** sigue figurando «en curso» hasta
-  que vence su arrendamiento y otra réplica lo cierra, sin repetir la carga.
-- **`COPY` y `xmin` son específicos de PostgreSQL.** Cambiar de motor exige otros adaptadores de
-  los mismos puertos.
-- **El borde de Compose es una sola instancia** y sin TLS: en un despliegue real lo sustituye o lo
-  precede el balanceador de la plataforma.
-- **Una solicitud que el servidor web de la API no puede leer** (por ejemplo, una dirección con
-  bytes que no son UTF-8 válido, enviados sin codificar) recibe de ese servidor un 400 sin cuerpo:
-  no llega a la aplicación, que es la que da el formato común a los errores.
-- **Pedidos, clientes, empleados y transportistas** están en el modelo y en la base, como pide el
-  diagrama, pero no tienen endpoints: la prueba solo los pide para categorías y productos.
+- El límite de solicitudes se cuenta en cada réplica. Con N réplicas el tope efectivo llega a N veces el configurado. Un límite global exacto va en el balanceador o en un contador compartido.
+- No hay tokens de refresco ni revocación. Al vencer el token hay que iniciar sesión de nuevo.
+- El token en `localStorage` es lo que pide la prueba. En un producto real conviene una cookie `HttpOnly` o un proveedor de identidad.
+- La paginación es por número de página. En páginas muy profundas de consultas muy amplias, el coste crece con el desplazamiento. La evolución natural es la paginación por cursor; los índices actuales ya la soportan.
+- El total de una búsqueda muy amplia se cuenta exacto. Si el texto aparece en una fracción grande del catálogo, PostgreSQL recorre la tabla para contarlo: un índice no ayuda cuando hay que leer la mitad de las filas. A mucha mayor escala ese total se acotaría en lugar de contarse.
+- La cola de trabajos vive en la base principal. Basta para cargas ocasionales. Con miles de trabajos por minuto convendría una cola dedicada.
+- Si una réplica pierde Redis y las demás no, las escrituras de esa réplica no invalidan la caché compartida. Las otras pueden servir datos anteriores hasta que caduquen (1 minuto los listados, 5 los detalles) o hasta que la réplica vuelva a conectar. Si Redis cae para todas, se sirve sin caché y al volver se descarta lo guardado.
+- Un trabajo ya cargado cuyo titular muere antes de cerrarlo sigue «en curso» hasta que vence el arrendamiento. Otra réplica lo cierra, sin repetir la carga.
+- `COPY` y `xmin` son específicos de PostgreSQL. Cambiar de motor exige otros adaptadores de los mismos puertos.
+- El borde de Compose es una sola instancia y no tiene TLS. En un despliegue real lo sustituye o lo precede el balanceador de la plataforma.
+- Una solicitud que el servidor web de la API no puede leer (una dirección con bytes que no son UTF-8 válido, enviados sin codificar) recibe de ese servidor un 400 sin cuerpo. No llega a la aplicación, que es quien da el formato común a los errores.
+- Pedidos, clientes, empleados y transportistas están en el modelo y en la base, como pide el diagrama. No tienen endpoints: la prueba solo los pide para categorías y productos.
