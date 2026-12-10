@@ -12,8 +12,13 @@
 - `Directory.Build.props` activa los analizadores recomendados, exige el estilo de `.editorconfig`
   al compilar y trata las advertencias como errores. `dotnet format --verify-no-changes` es una
   puerta del CI.
-- Las advertencias de vulnerabilidades de NuGet (NU1901 a NU1904) se muestran pero no rompen la
-  compilación: un aviso nuevo en una dependencia no debe impedir desplegar una corrección.
+- Las vulnerabilidades conocidas de los paquetes (avisos NU1901 a NU1904 de NuGet), directas o
+  transitivas, se muestran en cada compilación local sin romperla y son un **error en el CI**
+  (`dotnet restore -p:AuditoriaEstricta=true`), que además se ejecuta una vez por semana. Así un
+  aviso nuevo no impide a nadie compilar una corrección, pero tampoco llega a `main` ni pasa
+  inadvertido.
+- Las versiones del archivo central valen también para los paquetes transitivos: cuando uno llega
+  con una vulnerabilidad, se fija ahí su versión corregida.
 
 ## Alternativas
 

@@ -5,7 +5,7 @@ namespace Asisya.Domain.Entities;
 
 /// <summary>
 /// Trabajo de carga masiva en segundo plano. Se crea con <see cref="Queue"/>; las transiciones posteriores
-/// (tomar, completar, fallar, liberar) las hace el repositorio con actualizaciones atómicas en la base,
+/// (tomar, cargar, completar, fallar, liberar) las hace el repositorio con actualizaciones atómicas en la base,
 /// para que varias instancias puedan competir por el mismo trabajo sin duplicarlo.
 /// </summary>
 public sealed class BulkJob
@@ -46,8 +46,6 @@ public sealed class BulkJob
     public DateTime? StartedAt { get; private set; }
 
     public DateTime? FinishedAt { get; private set; }
-
-    public bool IsFinished => Status is BulkJobStatus.Completed or BulkJobStatus.Failed;
 
     public static BulkJob Queue(
         Guid id,

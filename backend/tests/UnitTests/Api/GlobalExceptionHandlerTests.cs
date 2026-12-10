@@ -79,6 +79,17 @@ public sealed class GlobalExceptionHandlerTests
     }
 
     [Fact]
+    public async Task Text_the_database_cannot_store_is_a_client_error_without_internal_details()
+    {
+        var httpContext = new DefaultHttpContext();
+
+        await Handler(Environments.Production).TryHandleAsync(httpContext, new RejectedByDatabaseException("22021"), CancellationToken.None);
+
+        httpContext.Response.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        _problems.Last!.ProblemDetails.Detail.Should().Be("La solicitud contiene texto con caracteres que no se pueden guardar ni buscar.");
+    }
+
+    [Fact]
     public async Task A_request_cancelled_by_the_client_gets_no_response()
     {
         using var aborted = new CancellationTokenSource();

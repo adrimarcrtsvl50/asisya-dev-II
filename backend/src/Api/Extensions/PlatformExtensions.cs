@@ -1,6 +1,8 @@
+using System.IO.Compression;
 using System.Reflection;
 using Asisya.Api.ErrorHandling;
 using Asisya.Api.Health;
+using Asisya.Api.Http;
 using Asisya.Api.Middleware;
 using Asisya.Api.Options;
 using Asp.Versioning;
@@ -35,6 +37,7 @@ public static class PlatformExtensions
                 // La validación vive en FluentValidation; se evita un segundo juego de mensajes automáticos.
                 options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
                 InvalidModelStateResponse.Localize(options.ModelBindingMessageProvider);
+                options.Filters.Add<PathBaseLinksFilter>();
 
                 // La API solo habla JSON: ni text/plain ni text/json, tampoco en la documentación.
                 options.OutputFormatters.RemoveType<StringOutputFormatter>();
@@ -76,6 +79,10 @@ public static class PlatformExtensions
             options.Providers.Add<GzipCompressionProvider>();
             options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Append("application/problem+json");
         });
+
+        // Con el nivel más rápido Brotli comprime peor que gzip; con este la respuesta sale más pequeña
+        // y es el formato que eligen los navegadores cuando aceptan ambos.
+        services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
 
         services.AddOptions<DiagnosticsSettings>().BindConfiguration(DiagnosticsSettings.SectionName);
         services.AddOptions<SwaggerSettings>().BindConfiguration(SwaggerSettings.SectionName);

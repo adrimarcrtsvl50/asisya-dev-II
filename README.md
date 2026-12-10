@@ -324,12 +324,31 @@ Parámetros de `GET /Products`:
 | `sortBy`, `descending` | `createdAt`, `name`, `price`, `stock` | `createdAt`, `true` |
 
 Un parámetro no válido (orden desconocido, rango invertido, tamaño fuera de límites, búsqueda
-demasiado corta) responde 400; no se corrige en silencio. La búsqueda exige tres letras o números
-seguidos porque es lo mínimo que su índice de texto puede aprovechar; `%` y `_` se buscan como texto.
+demasiado corta, caracteres de control) responde 400; no se corrige en silencio. La búsqueda exige
+tres letras o números seguidos porque es lo mínimo que su índice de texto puede aprovechar; `%` y
+`_` se buscan como texto. Una página más allá de la última devuelve la lista vacía con el total;
+si su desplazamiento, `(page − 1) × pageSize`, pasa de 2.147.483.647, responde 400.
 
-**Errores.** Todas las respuestas de error usan `application/problem+json` (RFC 9457) con `title`,
-`status`, `detail`, `traceId` y, en las validaciones, `errors` por campo en camelCase y en español.
-Se aplica a 400, 401, 403, 404, 409, 412, 429 y 500.
+**Textos.** Los cuerpos se envían como `application/json` en UTF-8; otro tipo u otro juego de
+caracteres responde 415. Los nombres, la cantidad por unidad y los términos de búsqueda no admiten
+caracteres de control (U+0000 incluido): responden 400 con el campo señalado. La descripción de una
+categoría sí admite saltos de línea y tabuladores.
+
+**Errores.** Todas las respuestas de error usan `application/problem+json` (RFC 9457) con `type`,
+`title`, `status`, `detail`, `traceId` y, en las validaciones, `errors` por campo en camelCase y en
+español. Vale para los que devuelve la API (400, 401, 403, 404, 405, 409, 412, 415, 429 y 500) y
+para los que genera el nginx de borde antes de llegar a ella: 413 si el cuerpo pasa de 12 MB, 502 y
+504 si ninguna réplica responde, 400 y 414 ante una solicitud mal formada
+([`problem-pages.conf`](frontend/nginx/problem-pages.conf)).
+
+**Prefijo `/api`.** Las mismas rutas responden también bajo `/api`, que es como las publica la SPA.
+Los enlaces que devuelve la API (la cabecera `Location`, `pictureUrl` y `categoryPictureUrl`) llevan
+el prefijo con el que llegó la solicitud, así que se pueden seguir tal cual por cualquiera de los
+dos puertos.
+
+**Cargas en segundo plano.** `GET /Product/jobs/{id}` informa `Queued`, `Running`, `Completed` o
+`Failed`. Un trabajo pasa a `Completed` solo después de invalidar la caché: quien lo ve terminado
+ya lee los productos nuevos en cualquier réplica. `startedAt` y `finishedAt` usan el reloj de la base.
 
 **Cabeceras.** `X-Correlation-Id` (se respeta la del cliente o se genera) en todas las respuestas;
 `X-Api-Version` opcional (la versión vigente es `1.0` y se anuncia en `api-supported-versions`);
@@ -345,7 +364,8 @@ Se aplica a 400, 401, 403, 404, 409, 412, 429 y 500.
 - **Autorización por políticas**: `catalog.read`, `catalog.write` y `catalog.bulk`.
 - **Contraseñas** con el algoritmo de ASP.NET Core Identity (PBKDF2 con sal).
 - **Límite de solicitudes**: inicio de sesión, 10 por minuto por dirección IP; cargas masivas, 10
-  por minuto por usuario. El 429 lleva `Retry-After`.
+  por minuto por usuario. El 429 lleva `Retry-After` con la duración de la ventana, que es la
+  espera máxima posible.
 - **Dirección del cliente**: la API solo acepta `X-Forwarded-For` de las redes declaradas, y el nginx
   de borde descarta el que venga de fuera, así que el límite por IP no se burla falseando la cabecera.
 - **Swagger** solo se publica en desarrollo o con `Swagger__Enabled=true` (activado en la demostración).
@@ -363,13 +383,13 @@ Se aplica a 400, 401, 403, 404, 409, 412, 429 y 500.
 
 | Estrategia | Qué hace | Archivo |
 |---|---|---|
-| Inserción masiva | Un `COPY` binario dentro de una transacción; filas generadas de forma perezosa; tras una carga grande refresca las estadísticas de la tabla | [`ProductBulkWriter.cs`](backend/src/Infrastructure/Persistence/Repositories/ProductBulkWriter.cs), [`RandomProductFactory.cs`](backend/src/Application/Catalog/RandomProductFactory.cs) |
+| Inserción masiva | Un `COPY` binario dentro de una transacción; filas generadas de forma perezosa; tras una carga grande ejecuta `VACUUM (ANALYZE)` para que las consultas siguientes ya usen los índices | [`ProductBulkWriter.cs`](backend/src/Infrastructure/Persistence/Repositories/ProductBulkWriter.cs), [`RandomProductFactory.cs`](backend/src/Application/Catalog/RandomProductFactory.cs) |
 | Lotes enviados por el cliente | `POST /Product/batch`, hasta 5.000 por solicitud, también con `COPY` | [`BulkProductService.cs`](backend/src/Application/Services/BulkProductService.cs) |
-| Cola durable | Tabla `bulk_jobs`, toma con `FOR UPDATE SKIP LOCKED`, arrendamiento y reintentos | [`BulkJobRepository.cs`](backend/src/Infrastructure/Persistence/Repositories/BulkJobRepository.cs) |
+| Cola durable | Tabla `bulk_jobs`, toma con `FOR UPDATE SKIP LOCKED`, arrendamiento y reintentos; el trabajo se cierra en dos pasos (filas guardadas, después caché invalidada y «completado») | [`BulkJobRepository.cs`](backend/src/Infrastructure/Persistence/Repositories/BulkJobRepository.cs) |
 | Procesamiento asíncrono | Trabajador en segundo plano en cada réplica | [`BulkJobWorker.cs`](backend/src/Infrastructure/Jobs/BulkJobWorker.cs) |
-| Caché | Redis compartido (o memoria), invalidación por región, tolerante a fallos | [`DistributedCatalogCache.cs`](backend/src/Infrastructure/Caching/DistributedCatalogCache.cs) |
+| Caché | Redis compartido (o memoria), invalidación por región; si Redis no responde se sirve sin caché y deja de consultarse hasta que vuelve, sin esperas en cada solicitud | [`DistributedCatalogCache.cs`](backend/src/Infrastructure/Caching/DistributedCatalogCache.cs) |
 | Consultas | Proyección a DTO sin seguimiento, orden estable e índices | [`ProductRepository.cs`](backend/src/Infrastructure/Persistence/Repositories/ProductRepository.cs), [`CatalogConfigurations.cs`](backend/src/Infrastructure/Persistence/Configurations/CatalogConfigurations.cs) |
-| Respuestas | Compresión, `ETag` y 304 | [`PlatformExtensions.cs`](backend/src/Api/Extensions/PlatformExtensions.cs), [`EntityTags.cs`](backend/src/Api/Http/EntityTags.cs) |
+| Respuestas | Compresión (Brotli o gzip), `ETag` y 304 | [`PlatformExtensions.cs`](backend/src/Api/Extensions/PlatformExtensions.cs), [`EntityTags.cs`](backend/src/Api/Http/EntityTags.cs) |
 | Observabilidad | Trazas y métricas con OpenTelemetry (se exportan si se define `OTEL_EXPORTER_OTLP_ENDPOINT`), registros JSON y correlación | [`ObservabilityExtensions.cs`](backend/src/Api/Extensions/ObservabilityExtensions.cs) |
 
 ### Escalado horizontal
@@ -405,8 +425,10 @@ compromiso.
 
 | Operación | Resultado |
 |---|---|
-| `POST /Product` con 100.000 productos (síncrono, a través del borde) | entre 3,3 y 3,7 s |
+| `POST /Product` con 100.000 productos (síncrono, a través del borde) | entre 3,3 y 3,9 s, según cuántos productos haya ya; incluye el mantenimiento posterior de la tabla |
 | La misma carga con las réplicas eliminadas a mitad de camino | ninguna fila parcial; el trabajo termina en el segundo intento con 100.000 exactas |
+| Lecturas inmediatamente después de ver un trabajo de 100.000 como `Completed` (3 réplicas) | más de 1.100 por ronda, ninguna con el total anterior |
+| Lecturas con Redis detenido | 12 a 19 ms; solo la primera de cada réplica espera (en torno a 1 s) a detectar la caída |
 | Lectura con 30 usuarios simultáneos sobre 100.000 productos | entre 1.500 y 1.700 solicitudes por segundo, 0 % de errores |
 | Primera página del catálogo (p95) | 13 a 15 ms |
 | Página aleatoria con cualquier orden (p95) | 77 a 86 ms |
@@ -502,14 +524,22 @@ npm run build
 
 | Suite | Pruebas | Qué cubre |
 |---|---|---|
-| Unitarias (`backend/tests/UnitTests`) | 206 | Entidades, casos de uso, validadores, caché, manejo de errores y reglas de arquitectura. Cobertura de Domain + Application: 99 % de líneas (umbral del 90 %, falla la compilación si baja) |
-| Integración (`backend/tests/IntegrationTests`) | 130 | La API real contra PostgreSQL 16 y Redis 7: seguridad por rol, CRUD, consultas, carga masiva, trabajos durables, dos instancias, migraciones y rendimiento con 100.000 filas |
+| Unitarias (`backend/tests/UnitTests`) | 296 | Entidades, casos de uso, validadores, caché (también ante la caída del almacén), manejo de errores y reglas de arquitectura. Cobertura de Domain + Application: 99 % de líneas (umbral del 90 %, falla la compilación si baja) |
+| Integración (`backend/tests/IntegrationTests`) | 173 | La API real contra PostgreSQL 16 y Redis 7: seguridad por rol, CRUD, consultas, entradas hostiles (caracteres de control, páginas extremas, tipos de contenido), carga masiva, trabajos durables, dos instancias, prefijo `/api`, migraciones y rendimiento con 100.000 filas |
 | Frontend (`frontend/src/**/*.test.*`) | 74 | Sesión, interceptor, rutas protegidas, permisos por rol, listado, formularios y carga masiva, con la red simulada. Cobertura: 95 % de líneas (umbrales del 90 % en líneas y 80 % en ramas) |
 | Carga (`tests/load/catalogo.js`) | — | Umbrales de latencia y errores con k6 |
-| Humo (`deploy/smoke.sh`) | — | El flujo de la prueba contra el stack de Compose |
+| Humo (`deploy/smoke.sh`) | — | El flujo de la prueba contra el stack de Compose, los enlaces por la SPA y el formato de los errores del borde |
 
 Calidad estática: analizadores de .NET con las advertencias como errores, `dotnet format`, ESLint
 sin advertencias, Prettier y TypeScript estricto. Se usa una sola biblioteca de dobles (Moq).
+
+Dependencias: un paquete con una vulnerabilidad conocida, directo o transitivo, se avisa en cada
+compilación local y es un error en el CI:
+
+```bash
+cd backend
+dotnet restore AsisyaProducts.sln -p:AuditoriaEstricta=true
+```
 
 Para repetir los mismos pasos del CI en contenedores Linux, sin instalar nada más que Docker
 (desde Git Bash en Windows, antepón `MSYS_NO_PATHCONV=1` a cada comando):
@@ -533,12 +563,14 @@ docker run --rm -v "$PWD/frontend:/repo:ro" node:26-alpine sh -c '
 
 ## Integración continua
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) se ejecuta en cada `push` a `main` y en cada
-pull request, con tres trabajos:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) se ejecuta en cada `push` a `main`, en cada
+pull request y una vez por semana (para detectar vulnerabilidades publicadas después del último
+cambio), con tres trabajos:
 
-1. **Backend**: restaurar, `dotnet format --verify-no-changes`, compilar con advertencias como
-   errores, comprobar que el modelo coincide con las migraciones, pruebas unitarias con umbral de
-   cobertura y pruebas de integración. Publica los resultados y la cobertura.
+1. **Backend**: restaurar exigiendo que ninguna dependencia tenga vulnerabilidades conocidas,
+   `dotnet format --verify-no-changes`, compilar con advertencias como errores, comprobar que el
+   modelo coincide con las migraciones, pruebas unitarias con umbral de cobertura y pruebas de
+   integración. Publica los resultados y la cobertura.
 2. **Frontend**: `npm ci`, Prettier, ESLint, TypeScript, pruebas con umbral de cobertura,
    compilación y revisión de vulnerabilidades en las dependencias de producción.
 3. **Stack**: valida los manifiestos de Kubernetes, construye las imágenes, levanta Compose con
@@ -559,9 +591,18 @@ pull request, con tres trabajos:
   leer la mitad de las filas). A mucha mayor escala ese total se acotaría en lugar de contarse.
 - **La cola de trabajos vive en la base principal.** Es suficiente para cargas ocasionales; con
   miles de trabajos por minuto convendría una cola dedicada.
+- **Si una réplica pierde el acceso a Redis y las demás no**, las escrituras que atienda esa réplica
+  no pueden invalidar la caché compartida: las otras podrían servir datos anteriores hasta que
+  caduquen (1 minuto los listados, 5 los detalles) o hasta que la réplica vuelva a conectar. Cuando
+  Redis cae para todas, se sirve sin caché y al volver se descarta lo que tenía guardado.
+- **Un trabajo ya cargado cuyo titular muere antes de cerrarlo** sigue figurando «en curso» hasta
+  que vence su arrendamiento y otra réplica lo cierra, sin repetir la carga.
 - **`COPY` y `xmin` son específicos de PostgreSQL.** Cambiar de motor exige otros adaptadores de
   los mismos puertos.
 - **El borde de Compose es una sola instancia** y sin TLS: en un despliegue real lo sustituye o lo
   precede el balanceador de la plataforma.
+- **Una solicitud que el servidor web de la API no puede leer** (por ejemplo, una dirección con
+  bytes que no son UTF-8 válido, enviados sin codificar) recibe de ese servidor un 400 sin cuerpo:
+  no llega a la aplicación, que es la que da el formato común a los errores.
 - **Pedidos, clientes, empleados y transportistas** están en el modelo y en la base, como pide el
   diagrama, pero no tienen endpoints: la prueba solo los pide para categorías y productos.

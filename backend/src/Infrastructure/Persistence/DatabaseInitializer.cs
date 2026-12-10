@@ -1,4 +1,5 @@
 using Asisya.Application.Abstractions.Security;
+using Asisya.Application.Common;
 using Asisya.Domain.Entities;
 using Asisya.Domain.Security;
 using Microsoft.EntityFrameworkCore;
@@ -30,9 +31,18 @@ public sealed class DatabaseInitializer(
 
     public async Task MigrateAndSeedAsync(CancellationToken cancellationToken)
     {
+        var pending = (await db.Database.GetPendingMigrationsAsync(cancellationToken)).Count();
         await db.Database.MigrateAsync(cancellationToken);
         await SeedUsersAsync(cancellationToken);
         await SeedSuppliersAsync(cancellationToken);
+
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Base de datos lista: {Applied} migraciones aplicadas en este paso, {Total} en total; datos iniciales verificados.",
+                pending,
+                db.Database.GetMigrations().Count());
+        }
     }
 
     private async Task SeedUsersAsync(CancellationToken cancellationToken)
@@ -53,7 +63,7 @@ public sealed class DatabaseInitializer(
                 "No hay ninguna cuenta de administrador. Configura Seed:AdminPassword para crear la primera.");
         }
 
-        var now = clock.GetUtcNow().UtcDateTime;
+        var now = clock.GetStorableUtcNow();
         foreach (var (username, password, role) in accounts)
         {
             if (existing.Exists(user => string.Equals(user.Username, username, StringComparison.OrdinalIgnoreCase)))

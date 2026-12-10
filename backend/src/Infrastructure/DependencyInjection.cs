@@ -109,9 +109,9 @@ public static class DependencyInjection
                 // Tiempos cortos y sin abortar al conectar: si Redis no responde, la API sigue sin caché.
                 var redisOptions = ConfigurationOptions.Parse(connectionString);
                 redisOptions.AbortOnConnectFail = false;
-                redisOptions.ConnectTimeout = 2000;
-                redisOptions.SyncTimeout = 1000;
-                redisOptions.AsyncTimeout = 1000;
+                redisOptions.ConnectTimeout = 1000;
+                redisOptions.SyncTimeout = 500;
+                redisOptions.AsyncTimeout = 500;
                 redisOptions.ConnectRetry = 1;
 
                 redis.ConfigurationOptions = redisOptions;

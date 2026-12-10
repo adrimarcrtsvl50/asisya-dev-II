@@ -37,10 +37,15 @@ public sealed class PerformanceTests(StackFixture stack, ITestOutputHelper outpu
         (await Stack.ScalarAsync<long>($"SELECT count(*) FROM products WHERE category_id = '{servers.Id}'")).Should().Be(Volume / 2);
         (await Stack.ScalarAsync<long>($"SELECT count(*) FROM products WHERE category_id = '{cloud.Id}'")).Should().Be(Volume / 2);
 
-        // La propia carga refresca las estadísticas de la tabla: los planes que se comprueban abajo
-        // valen desde la primera consulta, sin esperar al autovacuum.
+        // La propia carga pone al día la tabla: los planes que se comprueban abajo valen desde la primera
+        // consulta, sin esperar al autovacuum. Las estadísticas reflejan el volumen y las páginas nuevas
+        // ya figuran como visibles, que es lo que permite contar leyendo solo un índice.
         (await Stack.ScalarAsync<long>("SELECT reltuples::bigint FROM pg_class WHERE relname = 'products'"))
             .Should().BeCloseTo(Volume, 5_000);
+        (await Stack.ScalarAsync<double>(
+                "SELECT relallvisible::float8 / GREATEST(relpages, 1) FROM pg_class WHERE relname = 'products'"))
+            .Should().BeGreaterThan(0.9, "la carga marca las páginas como visibles");
+        await ExplainAsync("SELECT count(*) FROM products");
 
         await Timed("Primera página (orden por defecto)", () => ListAsync("?pageSize=100"));
         await Timed("Página 1000 de 1000", async () => (await ListAsync("?page=1000&pageSize=100")).Items.Should().HaveCount(100));
@@ -76,6 +81,18 @@ public sealed class PerformanceTests(StackFixture stack, ITestOutputHelper outpu
         var unindexablePlan = await ExplainAsync(SearchCount("99"));
         unindexablePlan.Should().Contain("Seq Scan");
         (await Admin.GetAsync("/Products?search=99")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Los descontinuados son una fracción pequeña del catálogo: se cuentan y se listan con su índice parcial.
+        var discontinued = await Stack.ScalarAsync<long>("SELECT count(*) FROM products WHERE discontinued");
+        discontinued.Should().BeInRange(1, Volume / 5);
+        await Timed("Solo descontinuados", async () => (await ListAsync("?discontinued=true")).TotalCount.Should().Be((int)discontinued));
+
+        var discontinuedPagePlan = await ExplainAsync(
+            "SELECT id FROM products WHERE discontinued = true ORDER BY created_at DESC, id DESC LIMIT 20");
+        discontinuedPagePlan.Should().Contain("ix_products_discontinued_created_at_id").And.NotContain("Seq Scan");
+
+        var discontinuedCountPlan = await ExplainAsync("SELECT count(*) FROM products WHERE discontinued = true");
+        discontinuedCountPlan.Should().Contain("ix_products_discontinued_created_at_id").And.NotContain("Seq Scan");
     }
 
     /// <summary>La misma condición que genera la búsqueda de la API, con su carácter de escape.</summary>

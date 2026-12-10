@@ -52,6 +52,8 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
 
     public const string QuantityTrigramIndex = "ix_products_quantity_per_unit_trgm";
 
+    public const string DiscontinuedIndex = "ix_products_discontinued_created_at_id";
+
     public void Configure(EntityTypeBuilder<Product> builder)
     {
         builder.ToTable("products");
@@ -81,6 +83,9 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.HasIndex(product => new { product.UnitPrice, product.Id }).HasDatabaseName("ix_products_unit_price_id");
         builder.HasIndex(product => new { product.UnitsInStock, product.Id }).HasDatabaseName("ix_products_units_in_stock_id");
         builder.HasIndex(product => new { product.ProductName, product.Id }).HasDatabaseName("ix_products_product_name_id");
+
+        // Los descontinuados son pocos: un índice parcial los encuentra sin recorrer la tabla y casi no cuesta al insertar.
+        builder.HasIndex(product => new { product.CreatedAt, product.Id }, DiscontinuedIndex).HasFilter("discontinued");
 
         // La búsqueda mira dos columnas con OR; con un índice de trigramas en cada una PostgreSQL puede combinarlos.
         builder.HasIndex(product => product.ProductName, NameTrigramIndex).HasMethod("gin").HasOperators("gin_trgm_ops");
@@ -133,11 +138,10 @@ public sealed class BulkJobConfiguration : IEntityTypeConfiguration<BulkJob>
         builder.Property(job => job.CreatedAt).HasColumnName("created_at");
         builder.Property(job => job.StartedAt).HasColumnName("started_at");
         builder.Property(job => job.FinishedAt).HasColumnName("finished_at");
-        builder.Ignore(job => job.IsFinished);
 
-        // Índice parcial: solo los trabajos en cola o en curso, que son los que busca el trabajador.
+        // Índice parcial: solo los trabajos sin cerrar (en cola, en curso o cargados), que son los que busca el trabajador.
         builder.HasIndex(job => job.CreatedAt)
             .HasDatabaseName("ix_bulk_jobs_pending")
-            .HasFilter("status IN (0, 1)");
+            .HasFilter("status IN (0, 1, 4)");
     }
 }

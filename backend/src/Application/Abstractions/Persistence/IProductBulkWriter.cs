@@ -11,7 +11,7 @@ public interface IProductBulkWriter
     Task<int> WriteAsync(IEnumerable<Product> products, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Inserta los productos y marca el trabajo como completado en la misma transacción.
+    /// Inserta los productos y deja el trabajo como cargado en la misma transacción.
     /// Si quien llama ya no es titular del trabajo, no se inserta nada.
     /// </summary>
     Task<BulkJobWriteResult> WriteForJobAsync(
@@ -19,6 +19,14 @@ public interface IProductBulkWriter
         Guid leaseToken,
         IEnumerable<Product> products,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Mantenimiento posterior a una carga: deja la tabla lista para que las consultas siguientes usen los
+    /// índices sin esperar a las tareas automáticas de la base. No es parte de la carga: si falla, los datos
+    /// ya están guardados.
+    /// </summary>
+    Task RefreshStatisticsAsync(int insertedRows, CancellationToken cancellationToken);
 }
 
-public sealed record BulkJobWriteResult(bool Completed, int Inserted, long ElapsedMilliseconds);
+/// <param name="Committed">Indica si las filas quedaron confirmadas a nombre de quien llamó.</param>
+public sealed record BulkJobWriteResult(bool Committed, int Inserted, long ElapsedMilliseconds);

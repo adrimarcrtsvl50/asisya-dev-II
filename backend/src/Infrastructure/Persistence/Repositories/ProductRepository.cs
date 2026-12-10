@@ -37,7 +37,7 @@ public sealed class ProductRepository(AsisyaDbContext db) : IProductRepository
         var filtered = Filter(db.Products.AsNoTracking(), query);
         var total = await filtered.CountAsync(cancellationToken);
         var items = await ApplySort(filtered, query)
-            .Skip((query.Page - 1) * query.PageSize)
+            .Skip(checked((int)query.Offset))
             .Take(query.PageSize)
             .Select(ToReadModel)
             .ToListAsync(cancellationToken);

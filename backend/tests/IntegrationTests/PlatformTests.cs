@@ -233,7 +233,8 @@ public sealed class PlatformTests(StackFixture stack) : IntegrationTest(stack)
             "categories", "suppliers", "products", "customers", "employees", "shippers", "orders", "order_details", "users", "bulk_jobs"]);
         indexes.Should().Contain([
             "ix_products_created_at_id", "ix_products_unit_price_id", "ix_products_units_in_stock_id", "ix_products_product_name_id",
-            "ix_products_product_name_trgm", "ix_products_quantity_per_unit_trgm", "ux_categories_name_lower",
+            "ix_products_product_name_trgm", "ix_products_quantity_per_unit_trgm", "ix_products_discontinued_created_at_id",
+            "ux_categories_name_lower",
             "ix_suppliers_company_name", "ix_suppliers_postal_code",
             "ix_customers_city", "ix_customers_company_name", "ix_customers_postal_code", "ix_customers_region",
             "ix_employees_last_name", "ix_employees_postal_code",
@@ -241,6 +242,10 @@ public sealed class PlatformTests(StackFixture stack) : IntegrationTest(stack)
             "ix_bulk_jobs_pending"]);
         indexes.Should().NotContain("IX_products_discontinued");
         employeeColumns.Should().Contain("title_of_courtesy");
+        (await ColumnAsync("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_bulk_jobs_pending'"))
+            .Should().ContainSingle().Which.Should().Contain("ARRAY[0, 1, 4]", "el trabajador busca los trabajos en cola, en curso o cargados");
+        (await ColumnAsync("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_products_discontinued_created_at_id'"))
+            .Should().ContainSingle().Which.Should().EndWith("WHERE discontinued");
     }
 
     [Fact]

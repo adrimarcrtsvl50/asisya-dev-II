@@ -13,7 +13,7 @@ ENV API_UPSTREAM=backend:8080
 ENV TRUSTED_PROXY_CIDR=127.0.0.1/32
 # El arranque de la imagen publica el DNS del contenedor en NGINX_LOCAL_RESOLVERS para la plantilla.
 ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
-COPY nginx/security-headers.conf nginx/proxy.conf /etc/nginx/snippets/
+COPY nginx/security-headers.conf nginx/proxy.conf nginx/problem-pages.conf /etc/nginx/snippets/
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 3000 8080

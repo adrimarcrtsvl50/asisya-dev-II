@@ -6,12 +6,21 @@
 # desaparecen sin reiniciarse.
 resolver ${NGINX_LOCAL_RESOLVERS} valid=5s ipv6=off;
 
+# La cabecera Server y las páginas de error no revelan la versión de nginx.
+server_tokens off;
+
 # Si delante de este nginx hay otro balanceador (un Ingress, un balanceador de nube), su red se
 # declara en TRUSTED_PROXY_CIDR y la dirección del cliente se toma de su X-Forwarded-For.
 # Por defecto no se confía en ninguna red externa: el cliente es quien abre la conexión.
 set_real_ip_from ${TRUSTED_PROXY_CIDR};
 real_ip_header X-Forwarded-For;
 real_ip_recursive on;
+
+# Una solicitud HTTP/1.0 puede llegar sin cabecera Host; hacia la API siempre se envía una.
+map $http_host $api_host {
+    ""      localhost;
+    default $http_host;
+}
 
 upstream api {
     zone api 64k;
@@ -30,6 +39,7 @@ server {
     absolute_redirect off;
 
     include /etc/nginx/snippets/security-headers.conf;
+    include /etc/nginx/snippets/problem-pages.conf;
 
     # Solo se comprimen los archivos estáticos. Las respuestas de la API ya vienen comprimidas
     # desde el servicio; recomprimirlas aquí debilitaría su ETag.
@@ -58,11 +68,10 @@ server {
 
     location /api/ {
         gzip off;
-        # La barra final quita el prefijo /api antes de pasar la solicitud.
-        proxy_pass http://api/;
+        # La solicitud pasa con su prefijo: la API lo reconoce, lo quita para enrutar y lo conserva
+        # en los enlaces que devuelve (cabecera Location, ruta de las fotos).
+        proxy_pass http://api;
         include /etc/nginx/snippets/proxy.conf;
-        # Las cabeceras Location que devuelve la API (/Products/...) recuperan el prefijo.
-        proxy_redirect / /api/;
     }
 
     # Cualquier otra ruta es de la SPA: la resuelve el enrutador del navegador.
@@ -75,6 +84,8 @@ server {
 server {
     listen 8080;
     server_name _;
+
+    include /etc/nginx/snippets/problem-pages.conf;
 
     location / {
         proxy_pass http://api;

@@ -185,6 +185,7 @@ public sealed class DistributedCatalogCacheTests
 {
     private readonly DistributedCatalogCache _cache = new(
         new MemoryDistributedCache(MsOptions.Create(new MemoryDistributedCacheOptions())),
+        TimeProvider.System,
         NullLogger<DistributedCatalogCache>.Instance);
 
     private int _calls;
@@ -260,7 +261,7 @@ public sealed class DistributedCatalogCacheTests
         broken.Setup(store => store.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException("sin respuesta"));
         broken.Setup(store => store.SetAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("sin respuesta"));
-        var cache = new DistributedCatalogCache(broken.Object, NullLogger<DistributedCatalogCache>.Instance);
+        var cache = new DistributedCatalogCache(broken.Object, TimeProvider.System, NullLogger<DistributedCatalogCache>.Instance);
 
         var value = await cache.GetOrCreateAsync(CacheRegions.Products, "a", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
         await cache.InvalidateAsync(CacheRegions.Products, CancellationToken.None);
@@ -277,7 +278,7 @@ public sealed class DistributedCatalogCacheTests
             .ReturnsAsync((string key, CancellationToken _) => key.StartsWith("token:", StringComparison.Ordinal) ? "abc"u8.ToArray() : null);
         readOnly.Setup(store => store.SetAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("sin respuesta"));
-        var cache = new DistributedCatalogCache(readOnly.Object, NullLogger<DistributedCatalogCache>.Instance);
+        var cache = new DistributedCatalogCache(readOnly.Object, TimeProvider.System, NullLogger<DistributedCatalogCache>.Instance);
 
         var value = await cache.GetOrCreateAsync(CacheRegions.Products, "a", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
 

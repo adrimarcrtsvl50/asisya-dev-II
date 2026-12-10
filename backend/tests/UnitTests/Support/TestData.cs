@@ -102,4 +102,6 @@ internal sealed class RecordingCache : ICatalogCache
         Invalidations.Add(region);
         return Task.CompletedTask;
     }
+
+    public Task<bool> ProbeAsync(CancellationToken cancellationToken) => Task.FromResult(true);
 }

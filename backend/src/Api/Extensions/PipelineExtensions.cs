@@ -11,6 +11,9 @@ public static class PipelineExtensions
 {
     public const string MigrateOnlyArgument = "--migrate-only";
 
+    /// <summary>Prefijo con el que la SPA publica la API en su mismo origen.</summary>
+    public const string SpaPathBase = "/api";
+
     /// <summary>Aplica migraciones y semilla. Lo usa el paso de migración del despliegue y el arranque en desarrollo.</summary>
     public static async Task MigrateAndSeedAsync(this WebApplication app)
     {
@@ -40,10 +43,15 @@ public static class PipelineExtensions
             app.UseForwardedHeaders();
         }
 
+        // Las rutas del enunciado (/Category, /Product, /Products) valen también bajo /api: el prefijo se
+        // quita antes de enrutar y queda disponible para devolver enlaces que el cliente pueda seguir.
+        app.UsePathBase(SpaPathBase);
+
         app.UseMiddleware<CorrelationIdMiddleware>();
         app.UseMiddleware<ResponseHeadersMiddleware>();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
+        app.UseMiddleware<RequestContentTypeMiddleware>();
         app.UseResponseCompression();
 
         if (app.Environment.IsDevelopment() || app.Services.GetRequiredService<IOptions<SwaggerSettings>>().Value.Enabled)
@@ -52,6 +60,8 @@ public static class PipelineExtensions
             app.UseSwaggerUI();
         }
 
+        // El enrutamiento se declara aquí, después de quitar el prefijo: por defecto correría antes que él.
+        app.UseRouting();
         app.UseCors(CorsSettings.PolicyName);
 
         // El limitador va después de la autenticación para poder contar por usuario.

@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Cada lunes, aunque no haya cambios: así una vulnerabilidad publicada después del último commit
+  # no pasa inadvertida.
+  schedule:
+    - cron: "0 7 * * 1"
 
 # Una ejecución nueva de la misma rama cancela la anterior.
 concurrency:
@@ -40,8 +44,9 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('backend/Directory.Packages.props', 'backend/**/*.csproj', 'backend/.config/dotnet-tools.json') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      - name: Restaurar
-        run: dotnet restore AsisyaProducts.sln
+      # Con AuditoriaEstricta, un paquete (directo o transitivo) con una vulnerabilidad conocida es un error.
+      - name: Restaurar y auditar dependencias
+        run: dotnet restore AsisyaProducts.sln -p:AuditoriaEstricta=true
 
       - name: Formato y estilo
         run: dotnet format AsisyaProducts.sln --verify-no-changes --no-restore

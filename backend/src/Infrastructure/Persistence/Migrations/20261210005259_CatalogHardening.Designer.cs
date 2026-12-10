@@ -93,7 +93,7 @@ namespace Asisya.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CreatedAt")
                         .HasDatabaseName("ix_bulk_jobs_pending")
-                        .HasFilter("status IN (0, 1)");
+                        .HasFilter("status IN (0, 1, 4)");
 
                     b.ToTable("bulk_jobs", (string)null);
                 });
@@ -504,6 +504,9 @@ namespace Asisya.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CategoryId", "Discontinued", "UnitPrice")
                         .HasDatabaseName("ix_products_category_discontinued_price");
+
+                    b.HasIndex(new[] { "CreatedAt", "Id" }, "ix_products_discontinued_created_at_id")
+                        .HasFilter("discontinued");
 
                     b.HasIndex(new[] { "ProductName" }, "ix_products_product_name_trgm");
 

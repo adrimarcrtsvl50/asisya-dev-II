@@ -11,14 +11,45 @@ namespace Asisya.Infrastructure.Caching;
 /// (una instancia) y para Redis (varias réplicas).
 /// <para>
 /// Cada región tiene un testigo aleatorio que forma parte de la clave de sus entradas. Invalidar la región
-/// es cambiar el testigo: las entradas viejas quedan inalcanzables y caducan solas. Si el almacén falla,
-/// la operación continúa sin caché.
+/// es cambiar el testigo: las entradas viejas quedan inalcanzables y caducan solas.
+/// </para>
+/// <para>
+/// Si el almacén falla, el catálogo se sirve sin caché y deja de consultarse durante <see cref="RetryAfter"/>,
+/// para que cada solicitud no tenga que esperar a que venza su tiempo de espera. Las invalidaciones y las
+/// comprobaciones de salud sí lo intentan, pero sin esperarlo más de <see cref="AttemptBudget"/>. Al volver,
+/// antes de leer nada guardado se cambian los testigos de todas las regiones: mientras no respondía pudieron
+/// perderse invalidaciones, propias o de otras réplicas.
 /// </para>
 /// </summary>
-public sealed class DistributedCatalogCache(IDistributedCache cache, ILogger<DistributedCatalogCache> logger) : ICatalogCache
+public sealed class DistributedCatalogCache(
+    IDistributedCache cache,
+    TimeProvider clock,
+    ILogger<DistributedCatalogCache> logger) : ICatalogCache
 {
+    /// <summary>Tiempo que una solicitud espera antes de volver a probar un almacén que falló.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Lo máximo que se espera a un almacén que está en pausa. Si ya volvió, responde en milisegundos;
+    /// si no, no merece la pena agotar su tiempo de espera.
+    /// </summary>
+    public static readonly TimeSpan AttemptBudget = TimeSpan.FromMilliseconds(250);
+
+    private const long Available = 0;
+    private const string ProbeKey = "health:probe";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly DistributedCacheEntryOptions TokenOptions = new();
+    private static readonly DistributedCacheEntryOptions ProbeOptions = new()
+    {
+        AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(10)
+    };
+
+    /// <summary>
+    /// <see cref="Available"/> mientras el almacén responde. Tras un fallo guarda el instante (en ticks UTC)
+    /// a partir del cual una solicitud puede volver a probarlo.
+    /// </summary>
+    private long _retryAt;
 
     public async Task<T> GetOrCreateAsync<T>(
         string region,
@@ -45,7 +76,7 @@ public sealed class DistributedCatalogCache(IDistributedCache cache, ILogger<Dis
 
         CatalogMetrics.CacheMiss(region);
         var value = await factory(cancellationToken);
-        if (entryKey is not null)
+        if (entryKey is not null && Volatile.Read(ref _retryAt) == Available)
         {
             await TryWriteAsync(entryKey, value, ttl, cancellationToken);
         }
@@ -53,15 +84,39 @@ public sealed class DistributedCatalogCache(IDistributedCache cache, ILogger<Dis
         return value;
     }
 
+    /// <summary>
+    /// Siempre se intenta, aunque el almacén esté en pausa en esta instancia: si ya volvió, las demás réplicas
+    /// tienen que dejar de servir lo anterior cuanto antes.
+    /// </summary>
     public async Task InvalidateAsync(string region, CancellationToken cancellationToken)
     {
         try
         {
-            await cache.SetStringAsync(TokenKey(region), NewToken(), TokenOptions, cancellationToken);
+            await AttemptAsync(cache.SetStringAsync(TokenKey(region), NewToken(), TokenOptions, cancellationToken), cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogWarning(exception, "No se pudo invalidar la región {Region} de la caché.", region);
+            Suspend(exception);
+        }
+    }
+
+    public async Task<bool> ProbeAsync(CancellationToken cancellationToken)
+    {
+        // La comprobación de salud no espera a que venza la pausa: es la que detecta pronto que el almacén volvió.
+        if (!await EnsureAvailableAsync(force: true, cancellationToken))
+        {
+            return false;
+        }
+
+        try
+        {
+            await cache.SetStringAsync(ProbeKey, "ok", ProbeOptions, cancellationToken);
+            return await cache.GetStringAsync(ProbeKey, cancellationToken) == "ok";
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Suspend(exception);
+            return false;
         }
     }
 
@@ -69,8 +124,103 @@ public sealed class DistributedCatalogCache(IDistributedCache cache, ILogger<Dis
 
     private static string NewToken() => Guid.NewGuid().ToString("N");
 
+    /// <summary>
+    /// Indica si se puede usar el almacén. Si estaba en pausa y ya toca volver a probarlo (o se fuerza),
+    /// lo intenta una sola solicitud: cambia los testigos de todas las regiones y, si lo consigue, lo reanuda.
+    /// </summary>
+    private async Task<bool> EnsureAvailableAsync(bool force, CancellationToken cancellationToken)
+    {
+        var retryAt = Volatile.Read(ref _retryAt);
+        if (retryAt == Available)
+        {
+            return true;
+        }
+
+        var now = clock.GetUtcNow();
+        if (!force && now.UtcTicks < retryAt)
+        {
+            return false;
+        }
+
+        // Quien gana este cambio hace la prueba; las demás solicitudes siguen sin caché mientras tanto.
+        var nextRetry = now.Add(RetryAfter).UtcTicks;
+        if (Interlocked.CompareExchange(ref _retryAt, nextRetry, retryAt) != retryAt)
+        {
+            return Volatile.Read(ref _retryAt) == Available;
+        }
+
+        try
+        {
+            foreach (var region in CacheRegions.All)
+            {
+                await AttemptAsync(cache.SetStringAsync(TokenKey(region), NewToken(), TokenOptions, cancellationToken), cancellationToken);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                logger.LogDebug(exception, "La caché sigue sin responder.");
+            }
+
+            return false;
+        }
+
+        // Si entretanto hubo otro fallo, la pausa nueva se respeta.
+        if (Interlocked.CompareExchange(ref _retryAt, Available, nextRetry) == nextRetry)
+        {
+            logger.LogInformation("La caché vuelve a responder; se descartó lo que tenía guardado.");
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Espera una operación contra el almacén. Con la caché en pausa la espera se acota: la operación sigue
+    /// su curso por su cuenta, pero quien la pidió no se queda esperando a un almacén que no responde.
+    /// </summary>
+    private async Task AttemptAsync(Task operation, CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _retryAt) == Available)
+        {
+            await operation;
+            return;
+        }
+
+        try
+        {
+            await operation.WaitAsync(AttemptBudget, clock, cancellationToken);
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException && !operation.IsCompleted)
+        {
+            // La operación abandonada terminará (o fallará) más tarde: se observa su resultado para que no quede sin atender.
+            _ = operation.ContinueWith(
+                static abandoned => _ = abandoned.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private void Suspend(Exception exception)
+    {
+        var retryAt = clock.GetUtcNow().Add(RetryAfter).UtcTicks;
+        if (Interlocked.Exchange(ref _retryAt, retryAt) == Available)
+        {
+            // Solo se avisa al empezar la pausa, no en cada solicitud que la encuentra.
+            logger.LogWarning(exception, "La caché no responde; el catálogo se sirve sin caché hasta que vuelva.");
+        }
+    }
+
     private async Task<string?> TryBuildEntryKeyAsync(string region, string key, CancellationToken cancellationToken)
     {
+        if (!await EnsureAvailableAsync(force: false, cancellationToken))
+        {
+            return null;
+        }
+
         try
         {
             var token = await cache.GetStringAsync(TokenKey(region), cancellationToken);
@@ -84,7 +234,7 @@ public sealed class DistributedCatalogCache(IDistributedCache cache, ILogger<Dis
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogWarning(exception, "La caché no responde; la región {Region} se sirve sin caché.", region);
+            Suspend(exception);
             return null;
         }
     }
@@ -97,9 +247,15 @@ public sealed class DistributedCatalogCache(IDistributedCache cache, ILogger<Dis
             var bytes = await cache.GetAsync(entryKey, cancellationToken);
             return bytes is null ? null : JsonSerializer.Deserialize<T>(bytes, JsonOptions);
         }
+        catch (JsonException exception)
+        {
+            // Una entrada que no se puede leer (por ejemplo, de una versión anterior) se trata como ausente.
+            logger.LogWarning(exception, "La entrada de caché {EntryKey} no se pudo interpretar.", entryKey);
+            return null;
+        }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogWarning(exception, "No se pudo leer la entrada de caché {EntryKey}.", entryKey);
+            Suspend(exception);
             return null;
         }
     }
@@ -115,7 +271,7 @@ public sealed class DistributedCatalogCache(IDistributedCache cache, ILogger<Dis
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogWarning(exception, "No se pudo guardar la entrada de caché {EntryKey}.", entryKey);
+            Suspend(exception);
         }
     }
 }

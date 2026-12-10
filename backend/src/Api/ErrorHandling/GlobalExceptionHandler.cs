@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Asisya.Application.Common;
 using Asisya.Domain.Exceptions;
 using Microsoft.AspNetCore.Diagnostics;
@@ -12,6 +13,7 @@ public sealed class GlobalExceptionHandler(
     ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
     private const string UnexpectedDetail = "Ocurrió un error inesperado.";
+    private const string RejectedTextDetail = "La solicitud contiene texto con caracteres que no se pueden guardar ni buscar.";
 
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
@@ -69,14 +71,27 @@ public sealed class GlobalExceptionHandler(
         ConflictException => StatusCodes.Status409Conflict,
         PreconditionFailedException => StatusCodes.Status412PreconditionFailed,
         BadHttpRequestException badRequest => badRequest.StatusCode,
+        _ when IsRejectedText(exception) => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status500InternalServerError
     };
+
+    /// <summary>
+    /// La base rechazó un texto por su codificación (por ejemplo, U+0000). Los validadores ya lo impiden en
+    /// cada entrada; si aun así ocurre, sigue siendo un dato inválido del cliente y no un fallo del servidor.
+    /// </summary>
+    private static bool IsRejectedText(Exception exception) =>
+        (exception as DbException ?? exception.InnerException as DbException)?.SqlState is "22021" or "22P05";
 
     private string DetailFor(Exception exception, int status)
     {
         if (status < StatusCodes.Status500InternalServerError)
         {
-            return exception is BadHttpRequestException ? ApiProblemDetails.ValidationDetail : exception.Message;
+            return exception switch
+            {
+                BadHttpRequestException => ApiProblemDetails.ValidationDetail,
+                _ when IsRejectedText(exception) => RejectedTextDetail,
+                _ => exception.Message
+            };
         }
 
         // Fuera de desarrollo no se filtran detalles internos.

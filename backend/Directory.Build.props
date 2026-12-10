@@ -12,8 +12,11 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- Los avisos de auditoría de paquetes se informan, pero no rompen el build. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <!-- Si no se puede consultar la lista de vulnerabilidades (sin red), el build no se rompe. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
+    <!-- Un paquete con una vulnerabilidad conocida se avisa en cada compilación. El CI lo convierte
+         en error con -p:AuditoriaEstricta=true, para que no llegue a la rama principal. -->
+    <WarningsNotAsErrors Condition="'$(AuditoriaEstricta)' != 'true'">$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
     <!-- Necesario para exigir IDE0005 (usings sin usar) durante el build. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>

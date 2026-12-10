@@ -12,7 +12,8 @@ public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
     {
         RuleFor(request => request.Username)
             .NotEmpty().WithMessage("El usuario es obligatorio.")
-            .MaximumLength(UserAccount.UsernameMaxLength).WithMessage($"El usuario admite hasta {UserAccount.UsernameMaxLength} caracteres.");
+            .MaximumLength(UserAccount.UsernameMaxLength).WithMessage($"El usuario admite hasta {UserAccount.UsernameMaxLength} caracteres.")
+            .Must(TextRules.IsSingleLine).WithMessage("El usuario no admite caracteres de control.");
 
         RuleFor(request => request.Password)
             .NotEmpty().WithMessage("La contraseña es obligatoria.")
@@ -26,10 +27,12 @@ public sealed class CreateCategoryRequestValidator : AbstractValidator<CreateCat
     {
         RuleFor(request => request.Name)
             .NotEmpty().WithMessage("El nombre es obligatorio.")
-            .MaximumLength(Category.NameMaxLength).WithMessage($"El nombre admite hasta {Category.NameMaxLength} caracteres.");
+            .MaximumLength(Category.NameMaxLength).WithMessage($"El nombre admite hasta {Category.NameMaxLength} caracteres.")
+            .Must(TextRules.IsSingleLine).WithMessage("El nombre no admite caracteres de control.");
 
         RuleFor(request => request.Description)
-            .MaximumLength(Category.DescriptionMaxLength).WithMessage($"La descripción admite hasta {Category.DescriptionMaxLength} caracteres.");
+            .MaximumLength(Category.DescriptionMaxLength).WithMessage($"La descripción admite hasta {Category.DescriptionMaxLength} caracteres.")
+            .Must(TextRules.IsFreeText).WithMessage("La descripción no admite caracteres de control, salvo saltos de línea y tabuladores.");
 
         When(request => !string.IsNullOrWhiteSpace(request.PictureBase64), () =>
         {
@@ -88,10 +91,12 @@ public abstract class ProductWriteRequestValidator<T> : AbstractValidator<T>
         RuleFor(request => request.ProductName)
             .NotEmpty().WithMessage("El nombre es obligatorio.")
             .MinimumLength(2).WithMessage("El nombre debe tener al menos 2 caracteres.")
-            .MaximumLength(Product.ProductNameMaxLength).WithMessage($"El nombre admite hasta {Product.ProductNameMaxLength} caracteres.");
+            .MaximumLength(Product.ProductNameMaxLength).WithMessage($"El nombre admite hasta {Product.ProductNameMaxLength} caracteres.")
+            .Must(TextRules.IsSingleLine).WithMessage("El nombre no admite caracteres de control.");
 
         RuleFor(request => request.QuantityPerUnit)
-            .MaximumLength(Product.QuantityPerUnitMaxLength).WithMessage($"La cantidad por unidad admite hasta {Product.QuantityPerUnitMaxLength} caracteres.");
+            .MaximumLength(Product.QuantityPerUnitMaxLength).WithMessage($"La cantidad por unidad admite hasta {Product.QuantityPerUnitMaxLength} caracteres.")
+            .Must(TextRules.IsSingleLine).WithMessage("La cantidad por unidad no admite caracteres de control.");
 
         RuleFor(request => request.UnitPrice)
             .GreaterThanOrEqualTo(0).WithMessage("El precio no puede ser negativo.")
@@ -132,7 +137,9 @@ public sealed class GenerateProductsRequestValidator : AbstractValidator<Generat
 
         RuleFor(request => request.Categories)
             .Must(names => names is null || (names.Count is > 0 and <= CatalogRules.MaxBulkCategories
-                && names.All(name => !string.IsNullOrWhiteSpace(name) && name.Trim().Length <= Category.NameMaxLength)))
+                && names.All(name => !string.IsNullOrWhiteSpace(name)
+                    && name.Trim().Length <= Category.NameMaxLength
+                    && TextRules.IsSingleLine(name))))
             .WithMessage($"Indica entre 1 y {CatalogRules.MaxBulkCategories} categorías con nombre, por ejemplo SERVIDORES y CLOUD.");
     }
 }
@@ -156,7 +163,9 @@ public sealed class ProductQueryValidator : AbstractValidator<ProductQuery>
     public ProductQueryValidator()
     {
         RuleFor(query => query.Page)
-            .GreaterThanOrEqualTo(1).WithMessage("La página debe ser 1 o mayor.");
+            .GreaterThanOrEqualTo(1).WithMessage("La página debe ser 1 o mayor.")
+            .Must((query, _) => query.PageSize > CatalogRules.MaxPageSize || query.HasAddressableOffset)
+            .WithMessage("La página pedida supera el máximo admitido para ese tamaño de página.");
 
         RuleFor(query => query.PageSize)
             .InclusiveBetween(1, CatalogRules.MaxPageSize)
@@ -169,12 +178,14 @@ public sealed class ProductQueryValidator : AbstractValidator<ProductQuery>
         RuleFor(query => query.Search)
             .MaximumLength(CatalogRules.MaxSearchLength)
             .WithMessage($"La búsqueda admite hasta {CatalogRules.MaxSearchLength} caracteres.")
+            .Must(TextRules.IsSingleLine).WithMessage("La búsqueda no admite caracteres de control.")
             .Must(search => string.IsNullOrWhiteSpace(search) || ProductQuery.IsSearchable(search))
             .WithMessage($"La búsqueda debe incluir al menos {CatalogRules.MinSearchRun} letras o números seguidos.");
 
         RuleFor(query => query.CategoryName)
             .MaximumLength(Category.NameMaxLength)
-            .WithMessage($"El nombre de la categoría admite hasta {Category.NameMaxLength} caracteres.");
+            .WithMessage($"El nombre de la categoría admite hasta {Category.NameMaxLength} caracteres.")
+            .Must(TextRules.IsSingleLine).WithMessage("El nombre de la categoría no admite caracteres de control.");
 
         RuleFor(query => query.MinPrice)
             .GreaterThanOrEqualTo(0).WithMessage("El precio mínimo no puede ser negativo.");

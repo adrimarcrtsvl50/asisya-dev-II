@@ -38,7 +38,7 @@ public sealed class CategoryService(
             request.Description,
             picture.Content,
             picture.ContentType,
-            clock.GetUtcNow().UtcDateTime);
+            clock.GetStorableUtcNow());
 
         await categories.AddAsync(category, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);

@@ -11,6 +11,12 @@ El contenedor `web` es el único punto de entrada:
 
 - Sirve la SPA y reenvía `/api/` a la API. Para el navegador todo es un mismo origen: no hace
   falta CORS y la SPA usa una dirección relativa.
+- La solicitud pasa con su prefijo `/api`. La API lo reconoce, lo quita para enrutar y lo conserva
+  en los enlaces que devuelve (la cabecera `Location`, la ruta de las fotos), así que el borde no
+  tiene que reescribir respuestas y un enlace se puede seguir por el mismo puerto por el que llegó.
+- Los errores que genera el propio borde (cuerpo de más de 12 MB, API caída o lenta, solicitud mal
+  formada) salen como `application/problem+json`, igual que los de la API; los que devuelve la API
+  pasan sin tocar. La cabecera `Server` no revela la versión.
 - Publica además la API directa en otro puerto, para Swagger, `curl` y otros clientes.
 - Reparte entre las réplicas con `upstream … resolve`: nginx vuelve a consultar el DNS interno
   cada pocos segundos y descubre las réplicas que aparecen o desaparecen, sin reiniciarse.

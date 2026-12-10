@@ -258,6 +258,7 @@ public sealed class SecurityTests(StackFixture stack) : IntegrationTest(stack)
         var blocked = await AttemptFrom("203.0.113.10");
         var problem = await ReadProblemAsync(blocked, HttpStatusCode.TooManyRequests);
         problem.GetProperty("title").GetString().Should().Be("Demasiadas solicitudes");
+        problem.GetProperty("type").GetString().Should().Be("https://tools.ietf.org/html/rfc6585#section-4");
         blocked.Headers.RetryAfter.Should().NotBeNull();
 
         (await AttemptFrom("203.0.113.99")).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "otra dirección tiene su propio cupo");

@@ -10,11 +10,10 @@
 # con otros proyectos de Compose de la misma máquina.
 name: asisya-catalogo
 
+# La imagen de la API lleva el nombre del proyecto: dos copias levantadas con nombres distintos
+# (docker compose -p otro ...) no se pisan la imagen.
 x-api-image: &api-image
-  image: asisya-catalogo-api:local
-  build:
-    context: ./backend
-    dockerfile: src/Api/Dockerfile
+  image: ${COMPOSE_PROJECT_NAME}-api:local
 
 x-settings: &settings
   env_file:
@@ -51,6 +50,10 @@ services:
   # Las réplicas de la API no migran; arrancan cuando este paso acabó bien.
   migrator:
     <<: [*api-image, *settings]
+    # La imagen de la API se construye una sola vez, aquí; las réplicas usan esa misma imagen.
+    build:
+      context: ./backend
+      dockerfile: src/Api/Dockerfile
     command: ["--migrate-only"]
     depends_on:
       db:
@@ -60,6 +63,8 @@ services:
   # API sin estado. No lleva nombre de contenedor ni puerto fijo para poder escalarla.
   backend:
     <<: [*api-image, *settings]
+    # No se descarga ni se construye por separado: es la imagen que construye el paso de migración.
+    pull_policy: never
     expose:
       - "8080"
     depends_on:

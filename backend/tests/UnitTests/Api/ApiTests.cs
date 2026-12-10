@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Asisya.Api.ErrorHandling;
 using Asisya.Api.Http;
 using Asisya.Api.Middleware;
@@ -53,6 +54,63 @@ public sealed class EntityTagsTests
     }
 }
 
+public sealed class RequestContentTypeTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("application/json")]
+    [InlineData("application/json; charset=utf-8")]
+    [InlineData("application/json;charset=UTF-8")]
+    [InlineData("application/json; charset=\"utf-8\"")]
+    [InlineData("application/json; charset=utf-8; version=1")]
+    [InlineData("application/json;")]
+    [InlineData("text/plain")]
+    [InlineData("multipart/form-data; boundary=x")]
+    public void A_well_formed_content_type_in_utf8_goes_on(string? contentType) =>
+        RequestContentTypeMiddleware.IsAcceptable(contentType).Should().BeTrue();
+
+    [Theory]
+    [InlineData("application/json; charset=utf-16")]
+    [InlineData("application/json; charset=latin1")]
+    [InlineData("application/json; charset=iso-8859-1")]
+    [InlineData("application/json; charset=no-existe")]
+    [InlineData("application/json; charset=utf8")]
+    [InlineData("application/json;charset=")]
+    [InlineData("application/json; version=")]
+    [InlineData("application/json; charset=\"utf-8")]
+    [InlineData("application/json; charset=\"\"")]
+    [InlineData("json")]
+    [InlineData("application/")]
+    [InlineData("/json")]
+    [InlineData("application/json; =utf-8")]
+    [InlineData(";;;")]
+    public void A_malformed_content_type_or_another_charset_is_not_acceptable(string contentType) =>
+        RequestContentTypeMiddleware.IsAcceptable(contentType).Should().BeFalse();
+
+    [Fact]
+    public async Task An_unacceptable_content_type_ends_with_415_without_reaching_the_application()
+    {
+        var reached = false;
+        var middleware = new RequestContentTypeMiddleware(_ =>
+        {
+            reached = true;
+            return Task.CompletedTask;
+        });
+        var rejected = new DefaultHttpContext();
+        rejected.Request.ContentType = "application/json;charset=";
+        var accepted = new DefaultHttpContext();
+        accepted.Request.ContentType = "application/json";
+
+        await middleware.InvokeAsync(rejected);
+        reached.Should().BeFalse();
+        rejected.Response.StatusCode.Should().Be(StatusCodes.Status415UnsupportedMediaType);
+
+        await middleware.InvokeAsync(accepted);
+        reached.Should().BeTrue();
+    }
+}
+
 public sealed class ErrorHandlingTests
 {
     public static TheoryData<Exception, int> Mappings => new()
@@ -64,6 +122,11 @@ public sealed class ErrorHandlingTests
         { new ConflictException("choque"), StatusCodes.Status409Conflict },
         { new PreconditionFailedException("cambió"), StatusCodes.Status412PreconditionFailed },
         { new BadHttpRequestException("grande", StatusCodes.Status413PayloadTooLarge), StatusCodes.Status413PayloadTooLarge },
+        { new RejectedByDatabaseException("22021"), StatusCodes.Status400BadRequest },
+        { new RejectedByDatabaseException("22P05"), StatusCodes.Status400BadRequest },
+        { new InvalidOperationException("al guardar", new RejectedByDatabaseException("22021")), StatusCodes.Status400BadRequest },
+        { new RejectedByDatabaseException("23503"), StatusCodes.Status500InternalServerError },
+        { new RejectedByDatabaseException(null), StatusCodes.Status500InternalServerError },
         { new InvalidOperationException("inesperado"), StatusCodes.Status500InternalServerError }
     };
 
@@ -87,6 +150,41 @@ public sealed class ErrorHandlingTests
         problem.Instance.Should().Be("/Products/123");
         problem.Extensions.Should().ContainKey("traceId");
         problem.Extensions["correlationId"].Should().Be("abc-123");
+    }
+
+    [Fact]
+    public void Problem_details_show_the_path_as_the_client_requested_it()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.PathBase = "/api";
+        httpContext.Request.Path = "/Products/123";
+        var problem = new ProblemDetails { Status = StatusCodes.Status404NotFound };
+
+        ApiProblemDetails.Customize(new ProblemDetailsContext { HttpContext = httpContext, ProblemDetails = problem });
+
+        problem.Instance.Should().Be("/api/Products/123");
+    }
+
+    [Theory]
+    [InlineData(StatusCodes.Status413PayloadTooLarge, "https://tools.ietf.org/html/rfc9110#section-15.5.14")]
+    [InlineData(StatusCodes.Status429TooManyRequests, "https://tools.ietf.org/html/rfc6585#section-4")]
+    public void Problem_details_get_a_type_for_the_statuses_the_framework_does_not_cover(int status, string expectedType)
+    {
+        var problem = new ProblemDetails { Status = status };
+
+        ApiProblemDetails.Customize(new ProblemDetailsContext { HttpContext = new DefaultHttpContext(), ProblemDetails = problem });
+
+        problem.Type.Should().Be(expectedType);
+    }
+
+    [Fact]
+    public void Problem_details_keep_a_type_that_is_already_set()
+    {
+        var problem = new ProblemDetails { Status = StatusCodes.Status429TooManyRequests, Type = "https://example.test/limite" };
+
+        ApiProblemDetails.Customize(new ProblemDetailsContext { HttpContext = new DefaultHttpContext(), ProblemDetails = problem });
+
+        problem.Type.Should().Be("https://example.test/limite");
     }
 
     [Fact]
@@ -114,4 +212,10 @@ public sealed class ErrorHandlingTests
         problem.Title.Should().Be("I'm a teapot");
         problem.Detail.Should().BeNull();
     }
+}
+
+/// <summary>Error de la base con el código SQLSTATE indicado, sin depender de un proveedor concreto.</summary>
+internal sealed class RejectedByDatabaseException(string? sqlState) : DbException("invalid byte sequence for encoding \"UTF8\": 0x00")
+{
+    public override string? SqlState => sqlState;
 }

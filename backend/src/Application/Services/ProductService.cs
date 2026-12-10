@@ -61,7 +61,7 @@ public sealed class ProductService(
         await createValidator.EnsureValidAsync(request, cancellationToken);
         await EnsureReferencesExistAsync(request, cancellationToken);
 
-        var product = ProductMapper.ToEntity(request, Guid.NewGuid(), clock.GetUtcNow().UtcDateTime);
+        var product = ProductMapper.ToEntity(request, Guid.NewGuid(), clock.GetStorableUtcNow());
         await products.AddAsync(product, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);

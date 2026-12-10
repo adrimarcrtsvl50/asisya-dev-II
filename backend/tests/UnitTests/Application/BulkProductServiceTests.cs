@@ -202,7 +202,64 @@ public sealed class BulkProductServiceTests
         (await Service.ProcessNextAsync(CancellationToken.None)).Should().BeTrue();
 
         _cache.Invalidations.Should().Equal(CacheRegions.Products);
+        _writer.Verify(writer => writer.RefreshStatisticsAsync(20, It.IsAny<CancellationToken>()), Times.Once);
+        _jobs.Verify(repository => repository.MarkCompletedAsync(job.Id, CancellationToken.None), Times.Once);
         _jobs.Verify(repository => repository.MarkFailedAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_job_is_reported_as_completed_only_after_the_cache_no_longer_serves_old_pages()
+    {
+        var job = ClaimedJob(attempts: 1);
+        var steps = new List<string>();
+        _writer.Setup(writer => writer.WriteForJobAsync(job.Id, It.IsAny<Guid>(), It.IsAny<IEnumerable<Product>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BulkJobWriteResult(true, 20, 12));
+        _writer.Setup(writer => writer.RefreshStatisticsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback(() => steps.Add($"mantenimiento con {_cache.Invalidations.Count} invalidaciones"))
+            .Returns(Task.CompletedTask);
+        _jobs.Setup(repository => repository.MarkCompletedAsync(job.Id, It.IsAny<CancellationToken>()))
+            .Callback(() => steps.Add($"completado con {_cache.Invalidations.Count} invalidaciones"))
+            .ReturnsAsync(true);
+
+        await Service.ProcessNextAsync(CancellationToken.None);
+
+        steps.Should().Equal("mantenimiento con 1 invalidaciones", "completado con 1 invalidaciones");
+    }
+
+    [Fact]
+    public async Task A_job_whose_rows_were_already_stored_is_closed_without_loading_it_again()
+    {
+        var job = ClaimedJob(attempts: 1);
+        SetProperty(job, nameof(BulkJob.Status), BulkJobStatus.Loaded);
+        SetProperty(job, nameof(BulkJob.InsertedCount), 20);
+
+        (await Service.ProcessNextAsync(CancellationToken.None)).Should().BeTrue();
+
+        _writer.Verify(
+            writer => writer.WriteForJobAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<Product>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _cache.Invalidations.Should().Equal(CacheRegions.Products);
+        _writer.Verify(writer => writer.RefreshStatisticsAsync(20, It.IsAny<CancellationToken>()), Times.Once);
+        _jobs.Verify(repository => repository.MarkCompletedAsync(job.Id, CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_stored_job_is_still_closed_when_the_instance_is_shutting_down()
+    {
+        var job = ClaimedJob(attempts: 1);
+        using var shutdown = new CancellationTokenSource();
+        _writer.Setup(writer => writer.WriteForJobAsync(job.Id, It.IsAny<Guid>(), It.IsAny<IEnumerable<Product>>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                await shutdown.CancelAsync();
+                return new BulkJobWriteResult(true, 20, 12);
+            });
+
+        (await Service.ProcessNextAsync(shutdown.Token)).Should().BeTrue();
+
+        _cache.Invalidations.Should().Equal(CacheRegions.Products);
+        _jobs.Verify(repository => repository.MarkCompletedAsync(job.Id, CancellationToken.None), Times.Once);
+        _jobs.Verify(repository => repository.ReleaseAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -215,6 +272,7 @@ public sealed class BulkProductServiceTests
         (await Service.ProcessNextAsync(CancellationToken.None)).Should().BeTrue();
 
         _cache.Invalidations.Should().BeEmpty();
+        _jobs.Verify(repository => repository.MarkCompletedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

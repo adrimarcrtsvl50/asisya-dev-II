@@ -26,6 +26,13 @@ public static class ApiProblemDetails
         [StatusCodes.Status500InternalServerError] = "Error interno"
     };
 
+    /// <summary>Códigos para los que el framework no trae un <c>type</c> por defecto.</summary>
+    private static readonly Dictionary<int, string> Types = new()
+    {
+        [StatusCodes.Status413PayloadTooLarge] = "https://tools.ietf.org/html/rfc9110#section-15.5.14",
+        [StatusCodes.Status429TooManyRequests] = "https://tools.ietf.org/html/rfc6585#section-4"
+    };
+
     private static readonly Dictionary<int, string> Details = new()
     {
         [StatusCodes.Status401Unauthorized] = "Envía un token vigente en la cabecera Authorization: Bearer.",
@@ -56,7 +63,13 @@ public static class ApiProblemDetails
             problem.Detail = detail;
         }
 
-        problem.Instance ??= httpContext.Request.Path;
+        if (string.IsNullOrEmpty(problem.Type) && Types.TryGetValue(status, out var type))
+        {
+            problem.Type = type;
+        }
+
+        // La ruta tal como la pidió el cliente, con el prefijo /api si llegó por la SPA.
+        problem.Instance ??= $"{httpContext.Request.PathBase}{httpContext.Request.Path}";
         problem.Extensions["traceId"] = Activity.Current?.Id ?? httpContext.TraceIdentifier;
         if (httpContext.Items.TryGetValue(CorrelationIdMiddleware.ItemKey, out var correlationId) && correlationId is not null)
         {

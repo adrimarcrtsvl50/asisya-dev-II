@@ -10,9 +10,16 @@ public interface IBulkJobRepository
 
     /// <summary>
     /// Toma de forma atómica el trabajo pendiente más antiguo (o uno cuyo arrendamiento venció).
-    /// Dos instancias que compiten nunca reciben el mismo trabajo.
+    /// Dos instancias que compiten nunca reciben el mismo trabajo. Si el trabajo devuelto ya está
+    /// <see cref="Domain.Enums.BulkJobStatus.Loaded"/>, sus filas están guardadas y solo falta cerrarlo.
     /// </summary>
     Task<BulkJob?> TryClaimNextAsync(TimeSpan lease, int maxAttempts, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Cierra un trabajo cuyas filas ya están guardadas. No exige ser el titular: cerrar dos veces
+    /// el mismo trabajo no cambia nada.
+    /// </summary>
+    Task<bool> MarkCompletedAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>Marca el trabajo como fallido si quien llama sigue siendo su titular.</summary>
     Task<bool> MarkFailedAsync(Guid id, Guid leaseToken, string reason, CancellationToken cancellationToken);

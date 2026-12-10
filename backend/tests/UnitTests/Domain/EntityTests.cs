@@ -186,7 +186,6 @@ public sealed class BulkJobTests
         job.RequestedBy.Should().Be("admin");
         job.Attempts.Should().Be(0);
         job.LeaseToken.Should().BeNull();
-        job.IsFinished.Should().BeFalse();
         job.CreatedAt.Should().Be(TestData.Now);
     }
 

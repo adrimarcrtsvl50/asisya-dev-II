@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Asisya.Application.Abstractions.Jobs;
 using Asisya.Application.Abstractions.Persistence;
 using Asisya.Application.Catalog;
 using Asisya.Application.Common;
@@ -193,7 +194,7 @@ public sealed class BulkLoadTests(StackFixture stack) : IntegrationTest(stack)
         job.RequestedBy.Should().Be("proceso-nocturno");
         job.Error.Should().BeNull();
         job.StartedAt.Should().NotBeNull();
-        job.FinishedAt.Should().NotBeNull();
+        job.FinishedAt.Should().NotBeNull().And.BeOnOrAfter(job.StartedAt!.Value);
         (await CountProductsAsync()).Should().Be(3000);
         (await ListAsync("")).TotalCount.Should().Be(3000, "la instancia que terminó el trabajo invalidó la caché compartida");
     }
@@ -271,20 +272,95 @@ public sealed class BulkLoadTests(StackFixture stack) : IntegrationTest(stack)
 
         var late = await writer.WriteForJobAsync(
             jobId, slowHolder.LeaseToken!.Value, RandomProductFactory.Generate(50, categories, supplierIds, DateTime.UtcNow), CancellationToken.None);
-        late.Completed.Should().BeFalse();
+        late.Committed.Should().BeFalse();
         (await CountProductsAsync()).Should().Be(0, "quien perdió el trabajo no puede dejar una carga duplicada");
 
         var onTime = await writer.WriteForJobAsync(
             jobId, newHolder.LeaseToken!.Value, RandomProductFactory.Generate(50, categories, supplierIds, DateTime.UtcNow), CancellationToken.None);
-        onTime.Completed.Should().BeTrue();
+        onTime.Committed.Should().BeTrue();
         onTime.Inserted.Should().Be(50);
 
         var job = await FindJobAsync(jobId);
-        job.Status.Should().Be(BulkJobStatus.Completed);
+        job.Status.Should().Be(BulkJobStatus.Loaded, "las filas están guardadas, pero el trabajo aún no se ha cerrado");
         job.InsertedCount.Should().Be(50);
-        job.LeaseToken.Should().BeNull();
-        job.IsFinished.Should().BeTrue();
+        job.FinishedAt.Should().BeNull();
         (await CountProductsAsync()).Should().Be(50);
+    }
+
+    [Fact]
+    public async Task Closing_a_loaded_job_records_the_moment_it_really_ended()
+    {
+        var jobId = await EnqueueAsync(50);
+        var (categories, supplierIds) = await TargetsAsync();
+        var writer = Api.Services.GetRequiredService<IProductBulkWriter>();
+        using var scope = Api.Services.CreateScope();
+        var jobs = scope.ServiceProvider.GetRequiredService<IBulkJobRepository>();
+
+        var holder = (await ClaimAsync())!;
+        await writer.WriteForJobAsync(
+            jobId, holder.LeaseToken!.Value, RandomProductFactory.Generate(50, categories, supplierIds, DateTime.UtcNow), CancellationToken.None);
+        var loadedAt = await Stack.ScalarAsync<DateTime>("SELECT clock_timestamp()");
+
+        (await jobs.MarkCompletedAsync(jobId, CancellationToken.None)).Should().BeTrue();
+        (await jobs.MarkCompletedAsync(jobId, CancellationToken.None)).Should().BeFalse("cerrarlo dos veces no cambia nada");
+
+        var job = await FindJobAsync(jobId);
+        job.Status.Should().Be(BulkJobStatus.Completed);
+        job.LeaseToken.Should().BeNull();
+        job.LockedUntil.Should().BeNull();
+        job.StartedAt.Should().NotBeNull();
+        job.FinishedAt.Should().NotBeNull().And.BeOnOrAfter(loadedAt, "la hora de fin se toma al cerrar, no al empezar la carga");
+    }
+
+    [Fact]
+    public async Task A_job_is_not_shown_as_completed_until_its_rows_can_be_read_everywhere()
+    {
+        var jobId = await EnqueueAsync(40);
+        var (categories, supplierIds) = await TargetsAsync();
+        var writer = Api.Services.GetRequiredService<IProductBulkWriter>();
+        (await ListAsync("")).TotalCount.Should().Be(0, "esta lectura deja la página en la caché compartida");
+
+        // El titular guarda las filas y desaparece antes de cerrar el trabajo.
+        var holder = (await ClaimAsync())!;
+        await writer.WriteForJobAsync(
+            jobId, holder.LeaseToken!.Value, RandomProductFactory.Generate(40, categories, supplierIds, DateTime.UtcNow), CancellationToken.None);
+
+        (await CountProductsAsync()).Should().Be(40);
+        var pending = await ReadAsync<BulkJobDto>(await Admin.GetAsync($"/Product/jobs/{jobId}"));
+        pending.Status.Should().Be(nameof(BulkJobStatus.Running), "mientras la caché pueda servir páginas viejas, el trabajo sigue en curso");
+        pending.FinishedAt.Should().BeNull();
+        (await ClaimAsync()).Should().BeNull("su titular sigue teniendo el arrendamiento");
+
+        // Vence el arrendamiento y otra instancia lo retoma: lo cierra sin volver a cargar.
+        await Stack.ExecuteAsync("UPDATE bulk_jobs SET locked_until = now() - interval '1 second'");
+        using (var scope = Api.Services.CreateScope())
+        {
+            var processor = scope.ServiceProvider.GetRequiredService<IBulkJobProcessor>();
+            (await processor.ProcessNextAsync(CancellationToken.None)).Should().BeTrue();
+            (await processor.ProcessNextAsync(CancellationToken.None)).Should().BeFalse("no queda nada pendiente");
+        }
+
+        var closed = await ReadAsync<BulkJobDto>(await Admin.GetAsync($"/Product/jobs/{jobId}"));
+        closed.Status.Should().Be(nameof(BulkJobStatus.Completed));
+        closed.InsertedCount.Should().Be(40);
+        closed.Attempts.Should().Be(1, "cerrar un trabajo ya cargado no gasta un intento");
+        (await CountProductsAsync()).Should().Be(40, "la carga no se repite");
+        (await ListAsync("")).TotalCount.Should().Be(40, "al verlo completado, la caché ya no sirve la página anterior");
+    }
+
+    [Fact]
+    public async Task A_loaded_job_is_closed_even_if_it_had_used_all_its_attempts()
+    {
+        var jobId = await EnqueueAsync(10);
+        await Stack.ExecuteAsync(
+            "UPDATE bulk_jobs SET status = 4, attempts = 3, inserted_count = 10, lease_token = gen_random_uuid(), locked_until = now() - interval '1 second'");
+
+        var claimed = await ClaimAsync();
+
+        claimed!.Id.Should().Be(jobId);
+        claimed.Status.Should().Be(BulkJobStatus.Loaded, "sus filas están guardadas: no puede darse por fallido");
+        claimed.Attempts.Should().Be(3);
+        (await FindJobAsync(jobId)).Error.Should().BeNull();
     }
 
     [Fact]

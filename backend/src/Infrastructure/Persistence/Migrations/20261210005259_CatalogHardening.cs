@@ -95,6 +95,12 @@ namespace Asisya.Infrastructure.Persistence.Migrations
                 columns: new[] { "created_at", "id" });
 
             migrationBuilder.CreateIndex(
+                name: "ix_products_discontinued_created_at_id",
+                table: "products",
+                columns: new[] { "created_at", "id" },
+                filter: "discontinued");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_products_product_name_id",
                 table: "products",
                 columns: new[] { "product_name", "id" });
@@ -172,7 +178,7 @@ namespace Asisya.Infrastructure.Persistence.Migrations
                 name: "ix_bulk_jobs_pending",
                 table: "bulk_jobs",
                 column: "created_at",
-                filter: "status IN (0, 1)");
+                filter: "status IN (0, 1, 4)");
         }
 
         /// <inheritdoc />
@@ -191,6 +197,10 @@ namespace Asisya.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropIndex(
                 name: "ix_products_created_at_id",
+                table: "products");
+
+            migrationBuilder.DropIndex(
+                name: "ix_products_discontinued_created_at_id",
                 table: "products");
 
             migrationBuilder.DropIndex(

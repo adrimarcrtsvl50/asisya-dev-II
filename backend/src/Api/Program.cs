@@ -1,8 +1,13 @@
+using System.Text;
 using Asisya.Api.Extensions;
 using Asisya.Application;
 using Asisya.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// HTTP permite bytes ISO-8859-1 en los valores de las cabeceras. Se aceptan como tales en lugar de
+// rechazar la solicitud antes de que la aplicación pueda responder con su formato de error.
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.RequestHeaderEncodingSelector = _ => Encoding.Latin1);
 
 builder.AddApiObservability();
 builder.Services.AddApplication();

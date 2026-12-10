@@ -27,8 +27,6 @@ public sealed class ProductQuery
         ["unitsInStock"] = ProductSortField.Stock
     };
 
-    public static IReadOnlyCollection<string> AllowedSortFields => SortFields.Keys;
-
     /// <summary>Número de página, desde 1.</summary>
     public int Page { get; set; } = 1;
 
@@ -60,6 +58,12 @@ public sealed class ProductQuery
     public string SortBy { get; set; } = DefaultSort;
 
     public bool Descending { get; set; } = true;
+
+    /// <summary>Registros que quedan antes de la página pedida. Se calcula en 64 bits para que no desborde.</summary>
+    public long Offset => (long)(Page - 1) * PageSize;
+
+    /// <summary>Indica si la página se puede pedir a la base: su desplazamiento cabe en un entero de 32 bits.</summary>
+    public bool HasAddressableOffset => Offset <= int.MaxValue;
 
     /// <summary>Las páginas con texto libre no se guardan en caché: sus claves no tienen límite.</summary>
     public bool IsCacheable => string.IsNullOrEmpty(Search);

@@ -9,10 +9,11 @@ namespace Asisya.Infrastructure.Persistence.Repositories;
 /// Cola de trabajos sobre PostgreSQL. Las transiciones son sentencias atómicas con condición sobre el
 /// titular (<c>lease_token</c>), de modo que una instancia que perdió el trabajo no puede cerrarlo.
 /// </summary>
-public sealed class BulkJobRepository(AsisyaDbContext db, TimeProvider clock) : IBulkJobRepository
+public sealed class BulkJobRepository(AsisyaDbContext db) : IBulkJobRepository
 {
     private const int Queued = (int)BulkJobStatus.Queued;
     private const int Running = (int)BulkJobStatus.Running;
+    private const int Loaded = (int)BulkJobStatus.Loaded;
     private const int Failed = (int)BulkJobStatus.Failed;
     private const string ExhaustedMessage = "Se agotaron los reintentos del trabajo.";
 
@@ -36,20 +37,22 @@ public sealed class BulkJobRepository(AsisyaDbContext db, TimeProvider clock) : 
             cancellationToken);
 
         // FOR UPDATE SKIP LOCKED: si otra instancia está tomando esa fila, esta pasa a la siguiente sin esperar.
+        // Un trabajo ya cargado cuyo titular desapareció también se toma, pero conserva su estado y no gasta
+        // un intento: quien lo reciba solo tiene que cerrarlo.
         var claimed = await db.BulkJobs
             .FromSql(
                 $"""
                 UPDATE bulk_jobs
-                SET status = {Running},
-                    attempts = attempts + 1,
+                SET status = CASE WHEN status = {Loaded} THEN {Loaded} ELSE {Running} END,
+                    attempts = CASE WHEN status = {Loaded} THEN attempts ELSE attempts + 1 END,
                     lease_token = gen_random_uuid(),
                     locked_until = now() + make_interval(secs => {leaseSeconds}),
                     started_at = COALESCE(started_at, now())
                 WHERE id = (
                     SELECT id
                     FROM bulk_jobs
-                    WHERE (status = {Queued} OR (status = {Running} AND locked_until < now()))
-                      AND attempts < {maxAttempts}
+                    WHERE ((status = {Queued} OR (status = {Running} AND locked_until < now())) AND attempts < {maxAttempts})
+                       OR (status = {Loaded} AND locked_until < now())
                     ORDER BY created_at
                     FOR UPDATE SKIP LOCKED
                     LIMIT 1)
@@ -61,14 +64,29 @@ public sealed class BulkJobRepository(AsisyaDbContext db, TimeProvider clock) : 
         return claimed.FirstOrDefault();
     }
 
+    public async Task<bool> MarkCompletedAsync(Guid id, CancellationToken cancellationToken)
+    {
+        // Las fechas del trabajo usan siempre el reloj de la base, igual que el arrendamiento.
+        var affected = await db.BulkJobs
+            .Where(job => job.Id == id && job.Status == BulkJobStatus.Loaded)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(job => job.Status, BulkJobStatus.Completed)
+                    .SetProperty(job => job.FinishedAt, job => DateTime.UtcNow)
+                    .SetProperty(job => job.LeaseToken, (Guid?)null)
+                    .SetProperty(job => job.LockedUntil, (DateTime?)null),
+                cancellationToken);
+
+        return affected == 1;
+    }
+
     public async Task<bool> MarkFailedAsync(Guid id, Guid leaseToken, string reason, CancellationToken cancellationToken)
     {
-        var now = clock.GetUtcNow().UtcDateTime;
         var affected = await OwnedBy(id, leaseToken).ExecuteUpdateAsync(
             setters => setters
                 .SetProperty(job => job.Status, BulkJobStatus.Failed)
                 .SetProperty(job => job.Error, reason)
-                .SetProperty(job => job.FinishedAt, now)
+                .SetProperty(job => job.FinishedAt, job => DateTime.UtcNow)
                 .SetProperty(job => job.LeaseToken, (Guid?)null)
                 .SetProperty(job => job.LockedUntil, (DateTime?)null),
             cancellationToken);

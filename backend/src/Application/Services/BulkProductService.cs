@@ -7,6 +7,7 @@ using Asisya.Application.Common;
 using Asisya.Application.Dtos;
 using Asisya.Application.Mapping;
 using Asisya.Domain.Entities;
+using Asisya.Domain.Enums;
 using Asisya.Domain.Exceptions;
 using FluentValidation;
 using Microsoft.Extensions.Logging;
@@ -60,7 +61,7 @@ public sealed class BulkProductService(
             cancellationToken);
         watch.Stop();
 
-        await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
+        await PublishAsync(inserted, cancellationToken);
         if (logger.IsEnabled(LogLevel.Information))
         {
             logger.LogInformation("Carga masiva: {Inserted} productos en {Elapsed} ms.", inserted, watch.ElapsedMilliseconds);
@@ -85,7 +86,7 @@ public sealed class BulkProductService(
             cancellationToken);
         watch.Stop();
 
-        await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
+        await PublishAsync(inserted, cancellationToken);
         return new BulkOperationResponseDto(
             BulkStatuses.Completed, request.Items.Count, inserted, watch.ElapsedMilliseconds, CatalogRules.CopyStrategy, null);
     }
@@ -105,6 +106,23 @@ public sealed class BulkProductService(
             return false;
         }
 
+        // Un trabajo que llega ya cargado perdió a su titular entre guardar las filas y cerrarlo:
+        // no se repite la carga, solo se termina de cerrar.
+        var loaded = job.Status == BulkJobStatus.Loaded
+            ? new BulkJobWriteResult(true, job.InsertedCount, job.ElapsedMilliseconds)
+            : await LoadAsync(job, cancellationToken);
+
+        if (loaded is { Committed: true })
+        {
+            await CloseAsync(job, loaded, cancellationToken);
+        }
+
+        return true;
+    }
+
+    /// <summary>Genera e inserta los productos del trabajo. Devuelve <c>null</c> si la carga no llegó a guardarse.</summary>
+    private async Task<BulkJobWriteResult?> LoadAsync(BulkJob job, CancellationToken cancellationToken)
+    {
         var leaseToken = job.LeaseToken
             ?? throw new InvalidOperationException("El trabajo tomado no tiene titular.");
 
@@ -117,19 +135,12 @@ public sealed class BulkProductService(
                 RandomProductFactory.Generate(job.RequestedCount, targets.Categories, targets.SupplierIds, Now),
                 cancellationToken);
 
-            if (result.Completed)
-            {
-                await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
-                if (logger.IsEnabled(LogLevel.Information))
-                {
-                    logger.LogInformation(
-                        "Trabajo {JobId}: {Inserted} productos en {Elapsed} ms.", job.Id, result.Inserted, result.ElapsedMilliseconds);
-                }
-            }
-            else
+            if (!result.Committed)
             {
                 logger.LogWarning("Trabajo {JobId}: otra instancia lo tomó; esta carga se descartó.", job.Id);
             }
+
+            return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -150,12 +161,41 @@ public sealed class BulkProductService(
             {
                 await jobs.ReleaseAsync(job.Id, leaseToken, refundAttempt: false, CancellationToken.None);
             }
-        }
 
-        return true;
+            return null;
+        }
     }
 
-    private DateTime Now => clock.GetUtcNow().UtcDateTime;
+    /// <summary>
+    /// Cierra un trabajo cuyas filas ya están guardadas. El orden importa: primero se invalida la caché y
+    /// solo después el trabajo figura como completado, de modo que quien lo ve terminado ya lee los datos
+    /// nuevos en cualquier réplica. Son pasos breves que no se interrumpen aunque la instancia se esté
+    /// apagando; si aun así no llegan a ejecutarse, otra instancia los repite al vencer el arrendamiento.
+    /// </summary>
+    private async Task CloseAsync(BulkJob job, BulkJobWriteResult loaded, CancellationToken cancellationToken)
+    {
+        await PublishAsync(loaded.Inserted, cancellationToken);
+        await jobs.MarkCompletedAsync(job.Id, CancellationToken.None);
+
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Trabajo {JobId}: {Inserted} productos en {Elapsed} ms.", job.Id, loaded.Inserted, loaded.ElapsedMilliseconds);
+        }
+    }
+
+    /// <summary>
+    /// Hace visible una carga ya confirmada: invalida la caché de productos y, después, pone al día la tabla.
+    /// La invalidación va primero para que ninguna réplica siga sirviendo páginas anteriores mientras dura
+    /// el mantenimiento.
+    /// </summary>
+    private async Task PublishAsync(int inserted, CancellationToken cancellationToken)
+    {
+        await cache.InvalidateAsync(CacheRegions.Products, CancellationToken.None);
+        await writer.RefreshStatisticsAsync(inserted, cancellationToken);
+    }
+
+    private DateTime Now => clock.GetStorableUtcNow();
 
     private static string Truncate(string message) =>
         message.Length <= BulkJob.ErrorMaxLength ? message : message[..BulkJob.ErrorMaxLength];

@@ -8,12 +8,12 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    // En desarrollo la SPA llama a /api y Vite lo reenvía a la API local, igual que nginx en Docker.
+    // En desarrollo la SPA llama a /api y Vite lo reenvía tal cual a la API local, igual que nginx
+    // en Docker: la API reconoce el prefijo.
     proxy: {
       "/api": {
         target: apiTarget,
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, "")
+        changeOrigin: true
       }
     }
   },

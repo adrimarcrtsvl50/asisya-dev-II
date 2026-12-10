@@ -15,6 +15,12 @@ public interface ICatalogCache
         where T : class;
 
     Task InvalidateAsync(string region, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Comprueba que el almacén responde. Si la caché estaba en pausa por un fallo anterior, es también
+    /// el momento en que se reanuda.
+    /// </summary>
+    Task<bool> ProbeAsync(CancellationToken cancellationToken);
 }
 
 public static class CacheRegions

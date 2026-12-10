@@ -56,6 +56,20 @@ echo "Listado por la SPA y detalle con foto: correctos."
 curl -s "$WEB/" | grep -q '<div id="root">' || fail "la SPA no sirvió index.html"
 [ "$(status "$WEB/productos")" = "200" ] || fail "la SPA no resolvió una ruta interna"
 
+# Los enlaces que devuelve la API se pueden seguir tal cual, también por la SPA (prefijo /api).
+LOCATION="$(curl -s -o /dev/null -D - -X POST "$WEB/api/Category" -H "$AUTH" -H "$JSON" -d "{\"name\":\"HUMO $(date +%s)\"}" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')"
+case "$LOCATION" in
+  /api/Category/*) ;;
+  *) fail "la cabecera Location por la SPA debería empezar por /api/Category/: '$LOCATION'" ;;
+esac
+[ "$(status "$WEB$LOCATION" -H "$AUTH")" = "200" ] || fail "no se pudo seguir $LOCATION"
+echo "Enlaces devueltos por la SPA: se pueden seguir."
+
+# Un error que genera el borde (cuerpo de más de 12 MB) sale con el mismo formato que los de la API.
+EDGE="$(head -c 13000000 /dev/zero | curl -s -o /dev/null -w '%{http_code} %{content_type}' -X POST "$API/Product/batch" -H "$AUTH" -H "$JSON" --data-binary @- || true)"
+[ "$EDGE" = "413 application/problem+json" ] || fail "el borde respondió '$EDGE' a un cuerpo demasiado grande"
+echo "Errores del borde: con el formato de la API."
+
 INSTANCES="$(for _ in $(seq 1 12); do curl -s -o /dev/null -D - "$API/health/live" | tr -d '\r' | sed -n 's/^[Xx]-[Ii]nstance-[Ii]d: //p'; done | sort -u | wc -l | tr -d ' ')"
 echo "Réplicas de la API que atendieron 12 solicitudes: $INSTANCES"
 if [ -n "${EXPECTED_REPLICAS:-}" ] && [ "$INSTANCES" -lt "$EXPECTED_REPLICAS" ]; then

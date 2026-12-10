@@ -1,6 +1,7 @@
 using Asisya.Application.Catalog;
 using Asisya.Application.Dtos;
 using Asisya.Domain.Entities;
+using Asisya.Domain.Enums;
 
 namespace Asisya.Application.Mapping;
 
@@ -131,9 +132,12 @@ public static class BulkJobMapper
     {
         ArgumentNullException.ThrowIfNull(job);
 
+        // «Cargado» es un paso interno: para el cliente el trabajo sigue en curso hasta que se cierra.
+        var status = job.Status == BulkJobStatus.Loaded ? BulkJobStatus.Running : job.Status;
+
         return new BulkJobDto(
             job.Id,
-            job.Status.ToString(),
+            status.ToString(),
             job.RequestedCount,
             job.InsertedCount,
             job.ElapsedMilliseconds,

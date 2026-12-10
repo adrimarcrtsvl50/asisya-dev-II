@@ -14,6 +14,9 @@ namespace Asisya.UnitTests.Application;
 
 public sealed class ProductQueryTests
 {
+    private static readonly string[] KnownSortFields =
+        ["createdAt", "name", "price", "stock", "productName", "unitPrice", "unitsInStock", " Price "];
+
     [Fact]
     public void Normalize_trims_texts_and_restores_the_default_sort()
     {
@@ -82,7 +85,7 @@ public sealed class ProductQueryTests
         keys.Should().OnlyHaveUniqueItems();
         new ProductQuery { CategoryName = "cloud" }.CacheKey().Should().Be(new ProductQuery { CategoryName = "CLOUD" }.CacheKey());
         new ProductQuery { SortBy = "unitPrice" }.CacheKey().Should().Be(new ProductQuery { SortBy = "price" }.CacheKey());
-        ProductQuery.AllowedSortFields.Should().Contain(["createdAt", "name", "price", "stock"]);
+        KnownSortFields.Should().OnlyContain(field => ProductQuery.IsKnownSort(field));
     }
 }
 

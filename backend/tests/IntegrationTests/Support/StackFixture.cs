@@ -32,6 +32,9 @@ public sealed class StackFixture : IAsyncLifetime
         .WithDatabase("asisya_test")
         .WithUsername("asisya")
         .WithPassword("asisya")
+        // El contenedor de pruebas arranca con la confirmación asíncrona para ir más rápido. Se vuelve a la
+        // de por defecto, como en un despliegue real: el mantenimiento que sigue a una carga depende de ella.
+        .WithCommand("-c", "synchronous_commit=on")
         .Build();
 
     private readonly RedisContainer _redis = new RedisBuilder("redis:7-alpine").Build();
