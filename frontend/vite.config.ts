@@ -1,6 +1,9 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+// Dirección de la API en desarrollo. Se cambia con API_TARGET si no corre en el puerto 8080.
+const apiTarget = process.env.API_TARGET ?? "http://localhost:8080";
+
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -8,7 +11,7 @@ export default defineConfig({
     // En desarrollo la SPA llama a /api y Vite lo reenvía a la API local, igual que nginx en Docker.
     proxy: {
       "/api": {
-        target: "http://localhost:8080",
+        target: apiTarget,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, "")
       }

@@ -113,6 +113,21 @@ public sealed class JwtOptionsSetupTests
     }
 
     [Fact]
+    public void Development_uses_the_same_ephemeral_key_every_time_the_options_are_built()
+    {
+        var setup = Setup(Environments.Development);
+        var first = Valid();
+        var second = Valid();
+        first.Key = string.Empty;
+        second.Key = string.Empty;
+
+        setup.PostConfigure(null, first);
+        setup.PostConfigure(null, second);
+
+        second.Key.Should().Be(first.Key, "quien firma y quien valida pueden recibir instancias distintas de las opciones");
+    }
+
+    [Fact]
     public void Production_refuses_to_start_without_a_key()
     {
         var setup = Setup(Environments.Production);

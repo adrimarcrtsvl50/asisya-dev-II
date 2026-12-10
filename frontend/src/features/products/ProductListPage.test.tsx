@@ -43,6 +43,20 @@ describe("listado de productos", () => {
     expect(screen.getByText(/2 registros — página 1 de 1/)).toBeInTheDocument();
   });
 
+  it("escribe el total en singular y con separador de miles", async () => {
+    signIn("Reader");
+    server.use(http.get(api("/Products"), () => HttpResponse.json(page([product()], { totalCount: 1 }))));
+    const single = renderApp("/productos");
+    expect(await screen.findByText(/1 registro — página 1 de 1/)).toBeInTheDocument();
+    single.unmount();
+
+    server.use(
+      http.get(api("/Products"), () => HttpResponse.json(page([product()], { totalCount: 203000, totalPages: 20300 })))
+    );
+    renderApp("/productos");
+    expect(await screen.findByText(/203\.000 registros — página 1 de 20\.300/)).toBeInTheDocument();
+  });
+
   it("pide la primera página ordenada por nombre y avanza de página", async () => {
     signIn("Admin");
     const requests = trackListRequests((params) =>

@@ -30,6 +30,15 @@ public sealed class JwtOptions
 public sealed class JwtOptionsSetup(IHostEnvironment environment, ILogger<JwtOptionsSetup> logger)
     : IPostConfigureOptions<JwtOptions>, IValidateOptions<JwtOptions>
 {
+    // Una sola clave por proceso: las opciones se pueden materializar más de una vez y quien firma
+    // y quien valida deben usar siempre la misma.
+    private readonly Lazy<string> _developmentKey = new(() =>
+    {
+        logger.LogWarning(
+            "Jwt:Key no está configurada: se generó una clave efímera de desarrollo. Los tokens dejan de valer al reiniciar.");
+        return Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
+    });
+
     public void PostConfigure(string? name, JwtOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -39,9 +48,7 @@ public sealed class JwtOptionsSetup(IHostEnvironment environment, ILogger<JwtOpt
             return;
         }
 
-        options.Key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
-        logger.LogWarning(
-            "Jwt:Key no está configurada: se generó una clave efímera de desarrollo. Los tokens dejan de valer al reiniciar.");
+        options.Key = _developmentKey.Value;
     }
 
     public ValidateOptionsResult Validate(string? name, JwtOptions options)

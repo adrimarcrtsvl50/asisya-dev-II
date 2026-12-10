@@ -36,7 +36,18 @@ export function isCancelled(error: unknown): boolean {
   return axios.isCancel(error);
 }
 
-const currency = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 });
+// Siempre con dos decimales, para que los precios de una columna se lean alineados.
+const currency = new Intl.NumberFormat("es-CO", {
+  style: "currency",
+  currency: "COP",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+
+/** Número entero con separador de miles. */
+export function count(value: number): string {
+  return value.toLocaleString("es-CO");
+}
 
 export function money(value: number): string {
   return currency.format(value);

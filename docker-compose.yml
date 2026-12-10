@@ -23,7 +23,8 @@ services:
     image: postgres:16-alpine
     <<: *settings
     ports:
-      - "${DB_PORT:-5432}:5432"
+      # Solo en la propia máquina, para herramientas de desarrollo (psql, dotnet run).
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -81,6 +82,19 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+
+  # Prueba de carga opcional. No arranca con "up" ni depende de otros servicios, para no alterar
+  # el número de réplicas: se lanza con el stack ya levantado.
+  #   docker compose --profile carga run --rm k6
+  k6:
+    image: grafana/k6:2.4.0
+    <<: *settings
+    profiles: ["carga"]
+    environment:
+      BASE_URL: http://web:8080
+    volumes:
+      - ./tests/load:/scripts:ro
+    command: ["run", "/scripts/catalogo.js"]
 
 volumes:
   postgres_data:

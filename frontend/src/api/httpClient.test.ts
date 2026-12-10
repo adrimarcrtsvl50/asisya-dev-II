@@ -126,8 +126,8 @@ describe("mensajes de error", () => {
   });
 
   it("da formato de moneda colombiana", () => {
-    expect(money(3450).replace(/\s/g, " ")).toBe("$ 3.450");
-    expect(money(19.5).replace(/\s/g, " ")).toBe("$ 19,5");
+    expect(money(3450).replace(/\s/g, " ")).toBe("$ 3.450,00");
+    expect(money(19.5).replace(/\s/g, " ")).toBe("$ 19,50");
   });
 });
 

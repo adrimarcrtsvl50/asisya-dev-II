@@ -76,6 +76,16 @@ describe("RoleGuard", () => {
     }
   );
 
+  it("retira el aviso cuando la persona sigue usando el listado", async () => {
+    signIn("Reader");
+    const { user } = renderApp("/productos/nuevo");
+    expect(await screen.findByText("Tu rol no permite esa acción.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+
+    await waitFor(() => expect(screen.queryByText("Tu rol no permite esa acción.")).not.toBeInTheDocument());
+  });
+
   it("deja crear productos al editor pero no abrir la carga masiva", async () => {
     signIn("Editor");
     const form = renderApp("/productos/nuevo");

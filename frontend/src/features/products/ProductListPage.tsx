@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../auth/authContext";
 import type { Category, ProductPage } from "../../services/types";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
-import { isCancelled, money, problemMessage } from "../../shared/format";
+import { count, isCancelled, money, problemMessage } from "../../shared/format";
 import { ProductDetailModal } from "./ProductDetailModal";
 import { productService, type ProductFilters } from "./productService";
 
@@ -19,6 +19,9 @@ export function ProductListPage() {
   const canWrite = can("catalog.write");
   const canLoad = can("catalog.bulk");
   const denied = (location.state as ListLocationState)?.denied === true;
+  // El aviso de «rol sin permiso» se retira en cuanto la persona sigue usando el listado.
+  const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
+  const showDenied = denied && dismissedNotice !== location.key;
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [page, setPage] = useState<ProductPage | null>(null);
@@ -57,6 +60,7 @@ export function ProductListPage() {
   }, [filters, reloadKey]);
 
   function applyFilters(changes: Partial<ProductFilters>) {
+    setDismissedNotice(location.key);
     setFilters((current) => ({ ...current, ...changes, page: changes.page ?? 1 }));
   }
 
@@ -105,7 +109,7 @@ export function ProductListPage() {
         </div>
       </div>
 
-      {denied ? (
+      {showDenied ? (
         <p className="notice" role="status">
           Tu rol no permite esa acción.
         </p>
@@ -219,7 +223,8 @@ export function ProductListPage() {
             </select>
           </label>
           <span>
-            {page.totalCount.toLocaleString("es-CO")} registros — página {page.page} de {totalPages}
+            {count(page.totalCount)} {page.totalCount === 1 ? "registro" : "registros"} — página {count(page.page)} de{" "}
+            {count(totalPages)}
           </span>
           <div className="pager-nav">
             <button
