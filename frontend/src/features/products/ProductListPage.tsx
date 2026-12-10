@@ -1,23 +1,29 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { useAuth } from "../../auth/authContext";
 import type { Category, ProductPage } from "../../services/types";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
-import { money, problemMessage } from "../../shared/format";
+import { isCancelled, money, problemMessage } from "../../shared/format";
 import { ProductDetailModal } from "./ProductDetailModal";
-import { productService } from "./productService";
+import { productService, type ProductFilters } from "./productService";
 
-const columns = ["Producto", "Categoría", "Proveedor", "Precio", "Stock", "Estado"];
 const pageSizes = [5, 10, 20, 50, 100];
 
+const initialFilters: ProductFilters = { page: 1, pageSize: 10, search: "", categoryId: "", discontinued: "" };
+
+type ListLocationState = { denied?: boolean } | null;
+
 export function ProductListPage() {
+  const { can } = useAuth();
+  const location = useLocation();
+  const canWrite = can("catalog.write");
+  const canLoad = can("catalog.bulk");
+  const denied = (location.state as ListLocationState)?.denied === true;
+
   const [categories, setCategories] = useState<Category[]>([]);
   const [page, setPage] = useState<ProductPage | null>(null);
-  const [search, setSearch] = useState("");
-  const [appliedSearch, setAppliedSearch] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [discontinued, setDiscontinued] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [filters, setFilters] = useState<ProductFilters>(initialFilters);
+  const [searchText, setSearchText] = useState("");
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -25,63 +31,244 @@ export function ProductListPage() {
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
-    productService.categories().then(setCategories).catch(() => setCategories([]));
+    const controller = new AbortController();
+    productService
+      .categories(controller.signal)
+      .then(setCategories)
+      .catch(() => undefined);
+    return () => controller.abort();
   }, []);
 
+  // Cada cambio de filtros cancela la consulta anterior: una respuesta lenta no pisa a una más reciente.
   useEffect(() => {
-    productService.list({ page: currentPage, pageSize, search: appliedSearch, categoryId, discontinued })
-      .then((response) => { setPage(response); setError(""); })
-      .catch((error: unknown) => setError(problemMessage(error)));
-  }, [appliedSearch, categoryId, discontinued, currentPage, pageSize, reloadKey]);
+    const controller = new AbortController();
+    productService
+      .list(filters, controller.signal)
+      .then((result) => {
+        setPage(result);
+        setError("");
+      })
+      .catch((reason: unknown) => {
+        if (!isCancelled(reason)) {
+          setError(problemMessage(reason));
+        }
+      });
+    return () => controller.abort();
+  }, [filters, reloadKey]);
+
+  function applyFilters(changes: Partial<ProductFilters>) {
+    setFilters((current) => ({ ...current, ...changes, page: changes.page ?? 1 }));
+  }
+
+  function onSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    applyFilters({ search: searchText.trim() });
+  }
 
   async function confirmRemove() {
     if (!pendingDelete) {
       return;
     }
+
     setRemoving(true);
     try {
       await productService.remove(pendingDelete.id);
       setReloadKey((value) => value + 1);
-    } catch (error: unknown) {
-      setError(problemMessage(error));
+    } catch (reason: unknown) {
+      setError(problemMessage(reason));
     } finally {
       setPendingDelete(null);
       setRemoving(false);
     }
   }
 
+  const totalPages = Math.max(page?.totalPages ?? 1, 1);
+
   return (
     <section>
       <div className="page-head">
-        <div><p className="eyebrow">Inventario</p><h2>Productos</h2></div>
-        <div className="row-actions"><Link className="button" to="/productos/nuevo">Crear producto</Link><Link className="button ghost" to="/productos/carga">Carga masiva</Link></div>
+        <div>
+          <p className="eyebrow">Inventario</p>
+          <h2>Productos</h2>
+        </div>
+        <div className="row-actions">
+          {canWrite ? (
+            <Link className="button" to="/productos/nuevo">
+              Crear producto
+            </Link>
+          ) : null}
+          {canLoad ? (
+            <Link className="button ghost" to="/productos/carga">
+              Carga masiva
+            </Link>
+          ) : null}
+        </div>
       </div>
-      <form className="filters" onSubmit={(event) => { event.preventDefault(); setCurrentPage(1); setAppliedSearch(search.trim()); }}>
-        <div><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre o unidad" /></div>
-        <div><select value={categoryId} onChange={(event) => { setCategoryId(event.target.value); setCurrentPage(1); }}><option value="">Todas las categorías</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></div>
-        <div><select value={discontinued} onChange={(event) => { setDiscontinued(event.target.value); setCurrentPage(1); }}><option value="">Activos y descontinuados</option><option value="false">Solo activos</option><option value="true">Solo descontinuados</option></select></div>
-        <div><button type="submit">Buscar</button></div>
+
+      {denied ? (
+        <p className="notice" role="status">
+          Tu rol no permite esa acción.
+        </p>
+      ) : null}
+
+      <form className="filters" onSubmit={onSearch} role="search">
+        <input
+          aria-label="Buscar"
+          value={searchText}
+          onChange={(event) => setSearchText(event.target.value)}
+          placeholder="Buscar por nombre o unidad"
+        />
+        <select
+          aria-label="Categoría"
+          value={filters.categoryId}
+          onChange={(event) => applyFilters({ categoryId: event.target.value })}
+        >
+          <option value="">Todas las categorías</option>
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Estado"
+          value={filters.discontinued}
+          onChange={(event) => applyFilters({ discontinued: event.target.value })}
+        >
+          <option value="">Activos y descontinuados</option>
+          <option value="false">Solo activos</option>
+          <option value="true">Solo descontinuados</option>
+        </select>
+        <button type="submit">Buscar</button>
       </form>
-      {error ? <p className="error">{error}</p> : null}
+
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+
       <div className="table-wrap">
         <table>
-          <thead><tr>{columns.map((label) => <th key={label}>{label}</th>)}<th><span className="sr-only">Acciones</span></th></tr></thead>
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Categoría</th>
+              <th>Proveedor</th>
+              <th>Precio</th>
+              <th>Stock</th>
+              <th>Estado</th>
+              <th>
+                <span className="sr-only">Acciones</span>
+              </th>
+            </tr>
+          </thead>
           <tbody>
             {page?.items.map((product) => (
               <tr key={product.productId}>
-                <td><Link to={`/productos/${product.productId}`}>{product.productName}</Link><small>{product.quantityPerUnit}</small></td>
-                <td>{product.categoryName}</td><td>{product.supplierName}</td><td>{money(product.unitPrice)}</td><td>{product.unitsInStock}</td>
+                <td>
+                  <Link to={`/productos/${product.productId}`}>{product.productName}</Link>
+                  <small>{product.quantityPerUnit}</small>
+                </td>
+                <td>{product.categoryName}</td>
+                <td>{product.supplierName}</td>
+                <td>{money(product.unitPrice)}</td>
+                <td>{product.unitsInStock}</td>
                 <td>{product.discontinued ? "Descontinuado" : "Activo"}</td>
-                <td className="row-actions"><button type="button" className="linkish" onClick={() => setDetailId(product.productId)}>Ver</button><Link to={`/productos/${product.productId}/editar`}>Editar</Link><button type="button" className="linkish" onClick={() => setPendingDelete({ id: product.productId, name: product.productName })}>Eliminar</button></td>
+                <td className="row-actions">
+                  <button type="button" className="linkish" onClick={() => setDetailId(product.productId)}>
+                    Ver
+                  </button>
+                  {canWrite ? (
+                    <>
+                      <Link to={`/productos/${product.productId}/editar`}>Editar</Link>
+                      <button
+                        type="button"
+                        className="linkish"
+                        onClick={() => setPendingDelete({ id: product.productId, name: product.productName })}
+                      >
+                        Eliminar
+                      </button>
+                    </>
+                  ) : null}
+                </td>
               </tr>
             ))}
-            {page?.items.length === 0 ? <tr><td colSpan={7}>No hay productos con esos filtros. Crea categorías SERVIDORES y CLOUD y lanza una carga.</td></tr> : null}
+            {page?.items.length === 0 ? (
+              <tr>
+                <td colSpan={7}>No hay productos con esos filtros.</td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
       </div>
-      {page ? <div className="pager"><label className="pager-size"><span>Registros por página</span><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setCurrentPage(1); }}>{pageSizes.map((size) => <option key={size} value={size}>{size}</option>)}</select></label><span>total de registros {page.totalCount.toLocaleString("es-CO")} — página {page.page} de {Math.max(page.totalPages, 1)}</span><div className="pager-nav"><button type="button" aria-label="Primera" disabled={page.page <= 1} onClick={() => setCurrentPage(1)}>|&lt;</button><button type="button" aria-label="Anterior" disabled={page.page <= 1} onClick={() => setCurrentPage((value) => value - 1)}>&lt;</button><button type="button" aria-label="Siguiente" disabled={page.page >= page.totalPages} onClick={() => setCurrentPage((value) => value + 1)}>&gt;</button><button type="button" aria-label="Última" disabled={page.page >= page.totalPages} onClick={() => setCurrentPage(Math.max(page.totalPages, 1))}>&gt;|</button></div></div> : null}
+
+      {page ? (
+        <div className="pager">
+          <label className="pager-size">
+            <span>Registros por página</span>
+            <select
+              value={filters.pageSize}
+              onChange={(event) => applyFilters({ pageSize: Number(event.target.value) })}
+            >
+              {pageSizes.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span>
+            {page.totalCount.toLocaleString("es-CO")} registros — página {page.page} de {totalPages}
+          </span>
+          <div className="pager-nav">
+            <button
+              type="button"
+              aria-label="Primera página"
+              disabled={page.page <= 1}
+              onClick={() => applyFilters({ page: 1 })}
+            >
+              |&lt;
+            </button>
+            <button
+              type="button"
+              aria-label="Página anterior"
+              disabled={page.page <= 1}
+              onClick={() => applyFilters({ page: page.page - 1 })}
+            >
+              &lt;
+            </button>
+            <button
+              type="button"
+              aria-label="Página siguiente"
+              disabled={page.page >= totalPages}
+              onClick={() => applyFilters({ page: page.page + 1 })}
+            >
+              &gt;
+            </button>
+            <button
+              type="button"
+              aria-label="Última página"
+              disabled={page.page >= totalPages}
+              onClick={() => applyFilters({ page: totalPages })}
+            >
+              &gt;|
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {detailId ? <ProductDetailModal productId={detailId} onClose={() => setDetailId(null)} /> : null}
-      {pendingDelete ? <ConfirmDialog title="Eliminar producto" message={`¿Eliminar ${pendingDelete.name}? Esta acción no se puede deshacer.`} confirmLabel="Eliminar" pending={removing} onConfirm={() => { void confirmRemove(); }} onCancel={() => setPendingDelete(null)} /> : null}
+      {pendingDelete ? (
+        <ConfirmDialog
+          title="Eliminar producto"
+          message={`¿Eliminar ${pendingDelete.name}? Esta acción no se puede deshacer.`}
+          confirmLabel="Eliminar"
+          pending={removing}
+          onConfirm={() => void confirmRemove()}
+          onCancel={() => setPendingDelete(null)}
+        />
+      ) : null}
     </section>
   );
 }

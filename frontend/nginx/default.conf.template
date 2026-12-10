@@ -1,0 +1,72 @@
+# Borde de la aplicación: sirve la SPA y reparte las llamadas a la API entre sus réplicas.
+# ${API_UPSTREAM} se sustituye al arrancar el contenedor (por defecto, backend:8080).
+
+# DNS interno de Docker. Con "resolve" nginx vuelve a consultar el nombre y descubre
+# las réplicas que aparecen o desaparecen sin reiniciarse.
+resolver 127.0.0.11 valid=5s ipv6=off;
+
+upstream api {
+    zone api 64k;
+    server ${API_UPSTREAM} resolve;
+    keepalive 32;
+}
+
+# Puerto 80: la SPA y, bajo /api, la API (mismo origen: sin CORS).
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    include /etc/nginx/snippets/security-headers.conf;
+
+    # Solo se comprimen los archivos estáticos. Las respuestas de la API ya vienen comprimidas
+    # desde el servicio; recomprimirlas aquí debilitaría su ETag.
+    gzip on;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript image/svg+xml;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Los archivos de /assets llevan un hash en el nombre: se pueden guardar para siempre.
+    location /assets/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # La página base no se guarda: así cada despliegue se ve de inmediato.
+    location = /index.html {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location /api/ {
+        gzip off;
+        # La barra final quita el prefijo /api antes de pasar la solicitud.
+        proxy_pass http://api/;
+        include /etc/nginx/snippets/proxy.conf;
+        # Las cabeceras Location que devuelve la API (/Products/...) recuperan el prefijo.
+        proxy_redirect / /api/;
+    }
+
+    # Cualquier otra ruta es de la SPA: la resuelve el enrutador del navegador.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+
+# Puerto 8080: la API directa, para Swagger, curl y otros clientes.
+server {
+    listen 8080;
+    server_name _;
+
+    location / {
+        proxy_pass http://api;
+        include /etc/nginx/snippets/proxy.conf;
+    }
+}

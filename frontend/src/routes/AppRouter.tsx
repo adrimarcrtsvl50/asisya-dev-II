@@ -1,22 +1,7 @@
-import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
-import { AuthGuard } from "../auth/AuthGuard";
-import { LoginPage } from "../features/auth/LoginPage";
-import { AppShell } from "../shared/AppShell";
-import { productRoutes } from "./products.routes";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { routes } from "./routes";
 
-const router = createBrowserRouter([
-  { path: "/login", element: <LoginPage /> },
-  {
-    element: <AuthGuard />,
-    children: [
-      {
-        element: <AppShell />,
-        children: productRoutes
-      }
-    ]
-  },
-  { path: "*", element: <Navigate to="/productos" replace /> }
-]);
+const router = createBrowserRouter(routes);
 
 export function AppRouter() {
   return <RouterProvider router={router} />;

@@ -1,55 +1,96 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { httpClient } from "../../api/httpClient";
-import type { BulkJob, BulkResult } from "../../services/types";
-import { problemMessage } from "../../shared/format";
-import { productService } from "./productService";
+import { useAuth } from "../../auth/authContext";
+import type { BulkJob, BulkMode, BulkResult } from "../../services/types";
+import { isCancelled, problemMessage } from "../../shared/format";
+import { DEFAULT_CATEGORIES, productService } from "./productService";
 
-function loadMessage(result: BulkResult, job: BulkJob | null) {
-  const amount = (job ?? result).created.toLocaleString("es-CO");
+const POLL_INTERVAL_MS = 1500;
+const MAX_PRODUCTS = 100_000;
+
+const descriptions: Record<string, string> = {
+  SERVIDORES: "Infraestructura física",
+  CLOUD: "Servicios elásticos"
+};
+
+function isFinished(job: BulkJob | null): boolean {
+  return job?.status === "Completed" || job?.status === "Failed";
+}
+
+function resultMessage(result: BulkResult, job: BulkJob | null): string {
+  if (!result.jobId) {
+    return `Se generaron ${result.insertedCount.toLocaleString("es-CO")} productos en ${result.elapsedMilliseconds.toLocaleString("es-CO")} ms.`;
+  }
+
   if (job?.status === "Failed") {
-    return job.error || "No se pudo completar la carga.";
+    return job.error ?? "No se pudo completar la carga.";
   }
-  if (job && job.status !== "Completed") {
-    return `Generando productos: ${amount} de ${job.quantity.toLocaleString("es-CO")}.`;
+
+  if (job?.status === "Completed") {
+    return `Se generaron ${job.insertedCount.toLocaleString("es-CO")} productos en segundo plano.`;
   }
-  return `Se generaron ${amount} productos.`;
+
+  return `Carga en segundo plano de ${result.requestedCount.toLocaleString("es-CO")} productos: ${job?.status === "Running" ? "en curso" : "en cola"}.`;
 }
 
 export function BulkLoadPage() {
+  const { can } = useAuth();
   const [count, setCount] = useState(1000);
-  const [mode, setMode] = useState("sync");
+  const [mode, setMode] = useState<BulkMode>("sync");
   const [result, setResult] = useState<BulkResult | null>(null);
   const [job, setJob] = useState<BulkJob | null>(null);
   const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
   const [note, setNote] = useState("");
+  const [pending, setPending] = useState(false);
 
+  const jobId = result?.jobId ?? null;
+  const finished = result !== null && (jobId === null || isFinished(job));
+  const failed = job?.status === "Failed";
+
+  // Mientras el trabajo siga en cola o en curso, se consulta su estado cada cierto tiempo.
   useEffect(() => {
-    const jobId = result?.jobId;
     if (!jobId) {
       return;
     }
+
+    const controller = new AbortController();
     const timer = window.setInterval(() => {
-      productService.bulkJob(jobId).then((jobState) => {
-        setJob(jobState);
-        if (jobState.status === "Completed" || jobState.status === "Failed") {
-          window.clearInterval(timer);
-        }
-      }).catch((error: unknown) => setError(problemMessage(error)));
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [result?.jobId]);
+      productService
+        .job(jobId, controller.signal)
+        .then((state) => {
+          setJob(state);
+          if (isFinished(state)) {
+            window.clearInterval(timer);
+          }
+        })
+        .catch((reason: unknown) => {
+          if (!isCancelled(reason)) {
+            setError(problemMessage(reason));
+            window.clearInterval(timer);
+          }
+        });
+    }, POLL_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [jobId]);
 
   async function ensureCategories() {
     setError("");
-    const names = new Set((await productService.categories()).map((category) => category.name.toUpperCase()));
-    for (const name of ["SERVIDORES", "CLOUD"]) {
-      if (!names.has(name)) {
-        await httpClient.post("/Category", { name, description: name === "SERVIDORES" ? "Infraestructura física" : "Servicios elásticos" });
+    setNote("");
+    try {
+      const existing = new Set((await productService.categories()).map((category) => category.name.toUpperCase()));
+      for (const name of DEFAULT_CATEGORIES) {
+        if (!existing.has(name)) {
+          await productService.createCategory(name, descriptions[name] ?? name);
+        }
       }
+      setNote("Las categorías SERVIDORES y CLOUD ya están listas.");
+    } catch (reason: unknown) {
+      setError(problemMessage(reason));
     }
-    setNote("Las categorías SERVIDORES y CLOUD ya están listas.");
   }
 
   async function submit() {
@@ -58,13 +99,15 @@ export function BulkLoadPage() {
     setResult(null);
     setJob(null);
     try {
-      setResult(await productService.bulk(count, mode));
-    } catch (error: unknown) {
-      setError(problemMessage(error));
+      setResult(await productService.generate(count, mode));
+    } catch (reason: unknown) {
+      setError(problemMessage(reason));
     } finally {
       setPending(false);
     }
   }
+
+  const validCount = Number.isInteger(count) && count >= 1 && count <= MAX_PRODUCTS;
 
   return (
     <section className="center-sheet">
@@ -72,14 +115,54 @@ export function BulkLoadPage() {
       <h2>Carga masiva</h2>
       <p className="lead">Genera productos de ejemplo y repártelos entre SERVIDORES y CLOUD.</p>
       <div className="card stack bulk-card">
-        <button type="button" className="ghost" onClick={() => { void ensureCategories().catch((error: unknown) => setError(problemMessage(error))); }}>Crear SERVIDORES y CLOUD</button>
-        {note ? <p className="ok">{note}</p> : null}
-        <label><span>Cantidad</span><input type="number" min={1} max={100000} value={count} onChange={(event) => setCount(Number(event.target.value))} /></label>
-        <label><span>Cómo generarlo</span><select value={mode} onChange={(event) => setMode(event.target.value)}><option value="sync">Esperar el resultado</option><option value="async">En segundo plano</option></select></label>
-        <button type="button" onClick={() => { void submit(); }} disabled={pending}>{pending ? "Generando..." : "Generar productos"}</button>
-        {error ? <p className="error">{error}</p> : null}
-        {result ? <p className={job?.status === "Failed" ? "error" : "ok"}>{loadMessage(result, job)}</p> : null}
-        {result && job?.status !== "Failed" && (!result.jobId || job?.status === "Completed") ? <Link className="button" to="/productos">Volver al listado</Link> : null}
+        {can("catalog.write") ? (
+          <button type="button" className="ghost" onClick={() => void ensureCategories()}>
+            Crear SERVIDORES y CLOUD
+          </button>
+        ) : null}
+        {note ? (
+          <p className="ok" role="status">
+            {note}
+          </p>
+        ) : null}
+        <label>
+          <span>Cantidad</span>
+          <input
+            type="number"
+            min={1}
+            max={MAX_PRODUCTS}
+            value={Number.isNaN(count) ? "" : count}
+            onChange={(event) => setCount(event.target.valueAsNumber)}
+          />
+          {validCount ? null : (
+            <small role="alert">La cantidad debe estar entre 1 y {MAX_PRODUCTS.toLocaleString("es-CO")}.</small>
+          )}
+        </label>
+        <label>
+          <span>Cómo generarlo</span>
+          <select value={mode} onChange={(event) => setMode(event.target.value as BulkMode)}>
+            <option value="sync">Esperar el resultado</option>
+            <option value="async">En segundo plano</option>
+          </select>
+        </label>
+        <button type="button" onClick={() => void submit()} disabled={pending || !validCount}>
+          {pending ? "Generando..." : "Generar productos"}
+        </button>
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {result ? (
+          <p className={failed ? "error" : "ok"} role="status">
+            {resultMessage(result, job)}
+          </p>
+        ) : null}
+        {finished && !failed ? (
+          <Link className="button" to="/productos">
+            Ver el listado
+          </Link>
+        ) : null}
       </div>
     </section>
   );

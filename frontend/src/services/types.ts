@@ -1,6 +1,5 @@
 export type LoginResponse = {
-  accessToken?: string;
-  token?: string;
+  accessToken: string;
   expiresAt: string;
   tokenType: string;
   username: string;
@@ -13,6 +12,7 @@ export type Category = {
   description: string;
   hasPicture: boolean;
   pictureContentType: string;
+  pictureUrl: string;
 };
 
 export type Supplier = {
@@ -40,8 +40,11 @@ export type Product = {
 };
 
 export type ProductDetail = Product & {
+  categoryDescription: string | null;
+  /** Foto de la categoría como data URI, lista para un <img>. */
   categoryPicture: string;
-  categoryPictureBase64?: string | null;
+  categoryPictureUrl: string;
+  version: number;
 };
 
 export type ProductPage = {
@@ -50,23 +53,6 @@ export type ProductPage = {
   pageSize: number;
   totalCount: number;
   totalPages: number;
-};
-
-export type BulkResult = {
-  status: string;
-  created: number;
-  elapsedMilliseconds: number;
-  strategy: string;
-  jobId: string | null;
-};
-
-export type BulkJob = {
-  id: string;
-  quantity: number;
-  status: string;
-  created: number;
-  elapsedMilliseconds: number;
-  error: string | null;
 };
 
 export type ProductInput = {
@@ -79,4 +65,32 @@ export type ProductInput = {
   unitsOnOrder: number;
   reorderLevel: number;
   discontinued: boolean;
+};
+
+export type BulkMode = "sync" | "async";
+
+export type BulkResult = {
+  status: string;
+  requestedCount: number;
+  insertedCount: number;
+  elapsedMilliseconds: number;
+  strategy: string;
+  jobId: string | null;
+};
+
+export type BulkJob = {
+  id: string;
+  status: "Queued" | "Running" | "Completed" | "Failed";
+  requestedCount: number;
+  insertedCount: number;
+  elapsedMilliseconds: number;
+  error: string | null;
+};
+
+/** Cuerpo de error de la API (application/problem+json). */
+export type Problem = {
+  status?: number;
+  title?: string;
+  detail?: string;
+  errors?: Record<string, string[]>;
 };

@@ -1,28 +1,40 @@
 import type { RouteObject } from "react-router-dom";
-import { Navigate, useParams } from "react-router-dom";
-import { BulkLoadPage } from "../features/products/BulkLoadPage";
-import { ProductDetailPage } from "../features/products/ProductDetailPage";
-import { ProductFormPage } from "../features/products/ProductFormPage";
-import { ProductListPage } from "../features/products/ProductListPage";
+import { RoleGuard } from "../auth/RoleGuard";
 
-function legacy(to: (id: string) => string) {
-  return function LegacyRedirect() {
-    const { id = "" } = useParams();
-    return <Navigate to={to(id)} replace />;
-  };
-}
-
-const LegacyProductDetail = legacy((id) => `/productos/${id}`);
-const LegacyProductEdit = legacy((id) => `/productos/${id}/editar`);
-
+// Rutas del módulo de productos. Cada página se descarga solo cuando se visita (carga diferida),
+// y las de escritura y carga masiva exigen además el permiso correspondiente.
 export const productRoutes: RouteObject[] = [
-  { path: "productos", element: <ProductListPage /> },
-  { path: "productos/nuevo", element: <ProductFormPage mode="create" /> },
-  { path: "productos/carga", element: <BulkLoadPage /> },
-  { path: "productos/:id", element: <ProductDetailPage /> },
-  { path: "productos/:id/editar", element: <ProductFormPage mode="edit" /> },
-  { path: "products", element: <Navigate to="/productos" replace /> },
-  { path: "products/new", element: <Navigate to="/productos/nuevo" replace /> },
-  { path: "products/:id", element: <LegacyProductDetail /> },
-  { path: "products/:id/edit", element: <LegacyProductEdit /> }
+  {
+    path: "productos",
+    lazy: () => import("../features/products/ProductListPage").then((module) => ({ Component: module.ProductListPage }))
+  },
+  {
+    element: <RoleGuard permission="catalog.write" />,
+    children: [
+      {
+        path: "productos/nuevo",
+        lazy: () =>
+          import("../features/products/ProductFormPage").then((module) => ({ Component: module.ProductCreatePage }))
+      },
+      {
+        path: "productos/:id/editar",
+        lazy: () =>
+          import("../features/products/ProductFormPage").then((module) => ({ Component: module.ProductEditPage }))
+      }
+    ]
+  },
+  {
+    element: <RoleGuard permission="catalog.bulk" />,
+    children: [
+      {
+        path: "productos/carga",
+        lazy: () => import("../features/products/BulkLoadPage").then((module) => ({ Component: module.BulkLoadPage }))
+      }
+    ]
+  },
+  {
+    path: "productos/:id",
+    lazy: () =>
+      import("../features/products/ProductDetailPage").then((module) => ({ Component: module.ProductDetailPage }))
+  }
 ];
