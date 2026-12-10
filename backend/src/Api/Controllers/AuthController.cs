@@ -1,3 +1,4 @@
+using Asisya.Api.Security;
 using Asisya.Application.Dtos;
 using Asisya.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -7,25 +8,18 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Asisya.Api.Controllers;
 
 [ApiController]
-[AllowAnonymous]
 [Route("Auth")]
-[Route("api/auth")]
-public sealed class AuthController : ControllerBase
+public sealed class AuthController(AuthService auth) : ControllerBase
 {
-    private readonly AuthService _auth;
-
-    public AuthController(AuthService auth)
-    {
-        _auth = auth;
-    }
-
+    /// <summary>Inicia sesión y devuelve un token JWT.</summary>
+    /// <remarks>El token va después en la cabecera <c>Authorization: Bearer</c>. Los intentos se limitan por dirección IP.</remarks>
     [HttpPost("login")]
-    [EnableRateLimiting("login")]
-    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<LoginResponse>> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
-    {
-        var response = await _auth.LoginAsync(request, cancellationToken);
-        return Ok(response);
-    }
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
+    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<LoginResponse>> Login([FromBody] LoginRequest request, CancellationToken cancellationToken) =>
+        Ok(await auth.LoginAsync(request, cancellationToken));
 }

@@ -1,3 +1,5 @@
+using Asisya.Api.Http;
+using Asisya.Api.Security;
 using Asisya.Application.Common;
 using Asisya.Application.Dtos;
 using Asisya.Application.Services;
@@ -7,63 +9,76 @@ using Microsoft.AspNetCore.Mvc;
 namespace Asisya.Api.Controllers;
 
 [ApiController]
-[Authorize]
 [Route("Products")]
-[Route("api/Products")]
-public sealed class ProductsController : ControllerBase
+[Authorize(Policy = Policies.CatalogRead)]
+public sealed class ProductsController(ProductService products) : ControllerBase
 {
-    private readonly ProductService _products;
-
-    public ProductsController(ProductService products)
-    {
-        _products = products;
-    }
-
+    /// <summary>Lista productos con paginación, filtros, búsqueda y orden.</summary>
+    /// <remarks>Los parámetros no válidos (orden desconocido, rangos invertidos, tamaño fuera de 1–100) responden 400.</remarks>
     [HttpGet]
-    [ProducesResponseType(typeof(PagedResultDto<ProductListItemDto>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<PagedResultDto<ProductListItemDto>>> List(
-        [FromQuery] ProductQuery query,
-        CancellationToken cancellationToken)
-    {
-        var page = await _products.SearchAsync(query, cancellationToken);
-        return Ok(page);
-    }
+    [ProducesResponseType<PagedResultDto<ProductListItemDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PagedResultDto<ProductListItemDto>>> List([FromQuery] ProductQuery query, CancellationToken cancellationToken) =>
+        Ok(await products.SearchAsync(query, cancellationToken));
 
+    /// <summary>Devuelve el detalle de un producto con la foto de su categoría.</summary>
+    /// <remarks>La respuesta lleva <c>ETag</c>. Con <c>If-None-Match</c> y la misma versión responde 304.</remarks>
     [HttpGet("{id:guid}")]
-    [ProducesResponseType(typeof(ProductDetailDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProductDetailDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status304NotModified)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ProductDetailDto>> Get(Guid id, CancellationToken cancellationToken)
     {
-        var product = await _products.GetAsync(id, cancellationToken);
-        return Ok(product);
+        var product = await products.GetAsync(id, cancellationToken);
+        var entityTag = EntityTags.ForVersion(product.Version);
+
+        Response.Headers.ETag = entityTag;
+        Response.Headers.CacheControl = "private, no-cache";
+
+        return EntityTags.Matches(Request.Headers.IfNoneMatch, entityTag)
+            ? StatusCode(StatusCodes.Status304NotModified)
+            : Ok(product);
     }
 
+    /// <summary>Crea un producto.</summary>
     [HttpPost]
-    [ProducesResponseType(typeof(ProductDetailDto), StatusCodes.Status201Created)]
-    public async Task<ActionResult<ProductDetailDto>> Create(
-        [FromBody] CreateProductRequestDto request,
-        CancellationToken cancellationToken)
+    [Authorize(Policy = Policies.CatalogWrite)]
+    [ProducesResponseType<ProductDetailDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ProductDetailDto>> Create([FromBody] CreateProductRequestDto request, CancellationToken cancellationToken)
     {
-        var created = await _products.CreateAsync(request, cancellationToken);
-        return CreatedAtAction(nameof(Get), new { id = created.ProductId }, created);
+        var created = await products.CreateAsync(request, cancellationToken);
+        Response.Headers.ETag = EntityTags.ForVersion(created.Version);
+        return Created($"/Products/{created.ProductId}", created);
     }
 
+    /// <summary>Actualiza un producto.</summary>
+    /// <remarks>
+    /// <c>If-Match</c> es opcional: si se envía con el <c>ETag</c> leído y el producto cambió desde entonces, responde 412.
+    /// </remarks>
     [HttpPut("{id:guid}")]
-    [ProducesResponseType(typeof(ProductDetailDto), StatusCodes.Status200OK)]
-    public async Task<ActionResult<ProductDetailDto>> Update(
-        Guid id,
-        [FromBody] UpdateProductRequestDto request,
-        CancellationToken cancellationToken)
+    [Authorize(Policy = Policies.CatalogWrite)]
+    [ProducesResponseType<ProductDetailDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+    public async Task<ActionResult<ProductDetailDto>> Update(Guid id, [FromBody] UpdateProductRequestDto request, CancellationToken cancellationToken)
     {
-        var updated = await _products.UpdateAsync(id, request, cancellationToken);
+        var expectedVersions = EntityTags.ParseVersions(Request.Headers.IfMatch);
+        var updated = await products.UpdateAsync(id, request, expectedVersions, cancellationToken);
+        Response.Headers.ETag = EntityTags.ForVersion(updated.Version);
         return Ok(updated);
     }
 
+    /// <summary>Borra un producto.</summary>
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.CatalogWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
-        await _products.DeleteAsync(id, cancellationToken);
+        await products.DeleteAsync(id, cancellationToken);
         return NoContent();
     }
 }

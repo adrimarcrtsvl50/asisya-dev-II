@@ -5,8 +5,29 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
+  <PropertyGroup Label="Cobertura">
+    <!-- La regla de negocio vive en Domain y Application: ahí se exige la cobertura. -->
+    <CollectCoverage>true</CollectCoverage>
+    <CoverletOutputFormat>cobertura</CoverletOutputFormat>
+    <CoverletOutput>$(MSBuildProjectDirectory)/TestResults/</CoverletOutput>
+    <Include>[Asisya.Domain]*,[Asisya.Application]*</Include>
+    <SkipAutoProps>true</SkipAutoProps>
+    <Threshold>90</Threshold>
+    <ThresholdType>line</ThresholdType>
+    <ThresholdStat>total</ThresholdStat>
+  </PropertyGroup>
+
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.msbuild">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
     <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Moq" />
     <PackageReference Include="xunit" />
@@ -18,8 +39,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/Api/Asisya.Api.csproj" />
     <ProjectReference Include="../../src/Application/Asisya.Application.csproj" />
     <ProjectReference Include="../../src/Domain/Asisya.Domain.csproj" />
+    <ProjectReference Include="../../src/Infrastructure/Asisya.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

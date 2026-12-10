@@ -4,71 +4,75 @@ using Asisya.Application.Catalog;
 using Asisya.Application.Common;
 using Asisya.Application.Dtos;
 using Asisya.Application.Mapping;
+using Asisya.Application.Validation;
 using Asisya.Domain.Entities;
-using Asisya.Domain.Exceptions;
 using FluentValidation;
 
 namespace Asisya.Application.Services;
 
-public sealed class CategoryService
+public sealed class CategoryService(
+    ICategoryRepository categories,
+    IUnitOfWork unitOfWork,
+    ICatalogCache cache,
+    CategoryPictureReader pictures,
+    IValidator<CreateCategoryRequestDto> validator,
+    TimeProvider clock)
 {
-    private readonly ICategoryRepository _categories;
-    private readonly IUnitOfWork _unitOfWork;
-    private readonly IValidator<CreateCategoryRequestDto> _validator;
-    private readonly ICategoryCache _cache;
-
-    public CategoryService(
-        ICategoryRepository categories,
-        IUnitOfWork unitOfWork,
-        IValidator<CreateCategoryRequestDto> validator,
-        ICategoryCache cache)
-    {
-        _categories = categories;
-        _unitOfWork = unitOfWork;
-        _validator = validator;
-        _cache = cache;
-    }
+    private static readonly TimeSpan ListTtl = TimeSpan.FromMinutes(5);
 
     public async Task<CategoryDto> CreateAsync(CreateCategoryRequestDto request, CancellationToken cancellationToken)
     {
-        var validation = await _validator.ValidateAsync(request, cancellationToken);
-        if (!validation.IsValid)
-        {
-            throw new ValidationFailedException(validation);
-        }
+        ArgumentNullException.ThrowIfNull(request);
+        await validator.EnsureValidAsync(request, cancellationToken);
 
         var name = request.Name.Trim();
-        if (await _categories.ExistsByNameAsync(name, cancellationToken))
+        if (await categories.ExistsByNameAsync(name, cancellationToken))
         {
             throw new ConflictException($"La categoría '{name}' ya existe.");
         }
 
-        var (picture, contentType) = ResolvePicture(request, name);
-        var category = Category.Create(Guid.NewGuid(), name, request.Description ?? string.Empty, picture, contentType, DateTime.UtcNow);
+        var picture = ResolvePicture(request, name);
+        var category = Category.Create(
+            Guid.NewGuid(),
+            name,
+            request.Description,
+            picture.Content,
+            picture.ContentType,
+            clock.GetUtcNow().UtcDateTime);
 
-        await _categories.AddAsync(category, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        _cache.Invalidate();
-        return CategoryMapper.ToResponse(category);
+        await categories.AddAsync(category, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await cache.InvalidateAsync(CacheRegions.Categories, cancellationToken);
+        return CategoryMapper.ToDto(category);
     }
 
-    public Task<IReadOnlyList<CategoryDto>> ListAsync(CancellationToken cancellationToken) =>
-        _cache.GetAllAsync(async ct =>
-        {
-            var categories = await _categories.ListAsync(ct);
-            return categories.Select(CategoryMapper.ToResponse).ToList();
-        }, cancellationToken);
-
-    private static (byte[] Bytes, string ContentType) ResolvePicture(CreateCategoryRequestDto request, string name)
+    public async Task<IReadOnlyList<CategoryDto>> ListAsync(CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.PictureBase64))
-        {
-            return CategoryPictures.For(name);
-        }
+        var summaries = await cache.GetOrCreateAsync(
+            CacheRegions.Categories,
+            "list",
+            ListTtl,
+            categories.ListAsync,
+            cancellationToken);
 
-        var contentType = string.IsNullOrWhiteSpace(request.PictureContentType)
-            ? "application/octet-stream"
-            : request.PictureContentType.Trim();
-        return (Convert.FromBase64String(request.PictureBase64), contentType);
+        return summaries.Select(CategoryMapper.ToDto).ToList();
+    }
+
+    public async Task<CategoryDto> GetAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var summary = await categories.GetSummaryAsync(id, cancellationToken)
+            ?? throw new NotFoundException("La categoría no existe.");
+        return CategoryMapper.ToDto(summary);
+    }
+
+    public Task<CategoryPicture> GetPictureAsync(Guid id, CancellationToken cancellationToken) =>
+        pictures.GetAsync(id, cancellationToken);
+
+    private static CategoryPicture ResolvePicture(CreateCategoryRequestDto request, string name)
+    {
+        var uploaded = CreateCategoryRequestValidator.DecodeBase64(request.PictureBase64);
+        return uploaded is null
+            ? CategoryPictures.DefaultFor(name)
+            : new CategoryPicture(uploaded, request.PictureContentType!.Trim().ToLowerInvariant());
     }
 }

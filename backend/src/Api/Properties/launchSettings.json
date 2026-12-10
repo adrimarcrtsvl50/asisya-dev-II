@@ -1,14 +1,18 @@
-﻿{
-  "$schema": "http://json.schemastore.org/launchsettings.json",
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
     "http": {
       "commandName": "Project",
       "dotnetRunMessages": true,
-      "launchBrowser": true,
-      "launchUrl": "swagger",
+      "launchBrowser": false,
       "applicationUrl": "http://localhost:8080",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ConnectionStrings__Default": "Host=localhost;Port=5432;Database=asisya;Username=asisya;Password=asisya",
+        "Seed__AdminPassword": "Admin123!",
+        "Seed__EditorPassword": "Editor123!",
+        "Seed__ReaderPassword": "Lector123!",
+        "Seed__ServicePassword": "Servicio123!"
       }
     }
   }

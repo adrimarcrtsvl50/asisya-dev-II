@@ -4,33 +4,44 @@ namespace Asisya.Domain.Entities;
 
 public sealed class Product
 {
-    public Guid Id { get; set; }
+    public const int ProductNameMaxLength = 200;
 
-    public string ProductName { get; set; } = string.Empty;
+    public const int QuantityPerUnitMaxLength = 100;
 
-    public Guid SupplierId { get; set; }
+    private Product()
+    {
+    }
 
-    public Supplier Supplier { get; set; } = null!;
+    public Guid Id { get; private set; }
 
-    public Guid CategoryId { get; set; }
+    public string ProductName { get; private set; } = string.Empty;
 
-    public Category Category { get; set; } = null!;
+    public Guid SupplierId { get; private set; }
 
-    public string QuantityPerUnit { get; set; } = string.Empty;
+    public Supplier Supplier { get; private set; } = null!;
 
-    public decimal UnitPrice { get; set; }
+    public Guid CategoryId { get; private set; }
 
-    public int UnitsInStock { get; set; }
+    public Category Category { get; private set; } = null!;
 
-    public int UnitsOnOrder { get; set; }
+    public string QuantityPerUnit { get; private set; } = string.Empty;
 
-    public int ReorderLevel { get; set; }
+    public decimal UnitPrice { get; private set; }
 
-    public bool Discontinued { get; set; }
+    public int UnitsInStock { get; private set; }
 
-    public DateTime CreatedAt { get; set; }
+    public int UnitsOnOrder { get; private set; }
 
-    public ICollection<OrderDetail> OrderDetails { get; set; } = new List<OrderDetail>();
+    public int ReorderLevel { get; private set; }
+
+    public bool Discontinued { get; private set; }
+
+    public DateTime CreatedAt { get; private set; }
+
+    /// <summary>Versión de la fila (columna de sistema <c>xmin</c>). Cambia con cada escritura.</summary>
+    public uint Version { get; private set; }
+
+    public ICollection<OrderDetail> OrderDetails { get; } = new List<OrderDetail>();
 
     public static Product Create(
         Guid id,
@@ -45,6 +56,11 @@ public sealed class Product
         bool discontinued,
         DateTime createdAt)
     {
+        if (id == Guid.Empty)
+        {
+            throw new DomainException("El identificador del producto es obligatorio.");
+        }
+
         Validate(productName, supplierId, categoryId, quantityPerUnit, unitPrice, unitsInStock, unitsOnOrder, reorderLevel);
 
         return new Product
@@ -54,7 +70,7 @@ public sealed class Product
             SupplierId = supplierId,
             CategoryId = categoryId,
             QuantityPerUnit = quantityPerUnit.Trim(),
-            UnitPrice = decimal.Round(unitPrice, 2, MidpointRounding.AwayFromZero),
+            UnitPrice = RoundPrice(unitPrice),
             UnitsInStock = unitsInStock,
             UnitsOnOrder = unitsOnOrder,
             ReorderLevel = reorderLevel,
@@ -75,16 +91,20 @@ public sealed class Product
         bool discontinued)
     {
         Validate(productName, supplierId, categoryId, quantityPerUnit, unitPrice, unitsInStock, unitsOnOrder, reorderLevel);
+
         ProductName = productName.Trim();
         SupplierId = supplierId;
         CategoryId = categoryId;
         QuantityPerUnit = quantityPerUnit.Trim();
-        UnitPrice = decimal.Round(unitPrice, 2, MidpointRounding.AwayFromZero);
+        UnitPrice = RoundPrice(unitPrice);
         UnitsInStock = unitsInStock;
         UnitsOnOrder = unitsOnOrder;
         ReorderLevel = reorderLevel;
         Discontinued = discontinued;
     }
+
+    private static decimal RoundPrice(decimal unitPrice) =>
+        decimal.Round(unitPrice, 2, MidpointRounding.AwayFromZero);
 
     private static void Validate(
         string productName,
@@ -101,6 +121,11 @@ public sealed class Product
             throw new DomainException("El nombre del producto es obligatorio.");
         }
 
+        if (productName.Trim().Length > ProductNameMaxLength)
+        {
+            throw new DomainException($"El nombre del producto admite hasta {ProductNameMaxLength} caracteres.");
+        }
+
         if (supplierId == Guid.Empty)
         {
             throw new DomainException("El proveedor es obligatorio.");
@@ -114,6 +139,11 @@ public sealed class Product
         if (string.IsNullOrWhiteSpace(quantityPerUnit))
         {
             throw new DomainException("La cantidad por unidad es obligatoria.");
+        }
+
+        if (quantityPerUnit.Trim().Length > QuantityPerUnitMaxLength)
+        {
+            throw new DomainException($"La cantidad por unidad admite hasta {QuantityPerUnitMaxLength} caracteres.");
         }
 
         if (unitPrice < 0)

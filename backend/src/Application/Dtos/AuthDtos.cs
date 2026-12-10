@@ -14,9 +14,4 @@ public sealed record LoginResponse(
     DateTime ExpiresAt,
     string TokenType,
     string Username,
-    string Role)
-{
-    public string Token => AccessToken;
-
-    public DateTime ExpiresAtUtc => ExpiresAt;
-}
+    string Role);

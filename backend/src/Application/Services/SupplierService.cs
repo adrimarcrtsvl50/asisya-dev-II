@@ -4,18 +4,11 @@ using Asisya.Application.Mapping;
 
 namespace Asisya.Application.Services;
 
-public sealed class SupplierService
+public sealed class SupplierService(ISupplierRepository suppliers)
 {
-    private readonly ISupplierRepository _suppliers;
-
-    public SupplierService(ISupplierRepository suppliers)
+    public async Task<IReadOnlyList<SupplierDto>> ListAsync(CancellationToken cancellationToken)
     {
-        _suppliers = suppliers;
-    }
-
-    public async Task<IReadOnlyList<SupplierResponse>> ListAsync(CancellationToken cancellationToken)
-    {
-        var suppliers = await _suppliers.ListAsync(cancellationToken);
-        return suppliers.Select(SupplierMapper.ToResponse).ToList();
+        var items = await suppliers.ListAsync(cancellationToken);
+        return items.Select(SupplierMapper.ToDto).ToList();
     }
 }

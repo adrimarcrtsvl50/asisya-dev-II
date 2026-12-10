@@ -1,12 +1,27 @@
 namespace Asisya.Application.Catalog;
 
-public sealed record BulkExecutionResult(int Created, long ElapsedMilliseconds, string Strategy);
-
 public static class CatalogRules
 {
-    public const int BulkBatchSize = 2500;
-
+    /// <summary>Máximo de productos aleatorios por solicitud de carga.</summary>
     public const int MaxBulkQuantity = 100_000;
 
-    public static readonly string[] BulkCategories = ["SERVIDORES", "CLOUD"];
+    /// <summary>Máximo de productos explícitos por lote (acota el tamaño del cuerpo de la solicitud).</summary>
+    public const int MaxBatchItems = 5_000;
+
+    public const int DefaultPageSize = 20;
+
+    public const int MaxPageSize = 100;
+
+    public const int MaxSearchLength = 100;
+
+    public const int MaxBulkCategories = 20;
+
+    public const int MaxPictureBytes = 150 * 1024;
+
+    public const string CopyStrategy = "postgresql-binary-copy";
+
+    public const string DefaultQuantityPerUnit = "1 unidad";
+
+    /// <summary>Categorías que usa la carga aleatoria cuando la solicitud no indica otras.</summary>
+    public static IReadOnlyList<string> DefaultBulkCategories { get; } = ["SERVIDORES", "CLOUD"];
 }

@@ -8,8 +8,11 @@
   <ItemGroup>
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Respawn" />
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.Redis" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
@@ -20,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Api/Asisya.Api.csproj" />
+    <ProjectReference Include="../../src/Application/Asisya.Application.csproj" />
+    <ProjectReference Include="../../src/Domain/Asisya.Domain.csproj" />
     <ProjectReference Include="../../src/Infrastructure/Asisya.Infrastructure.csproj" />
   </ItemGroup>
 

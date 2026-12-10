@@ -2,27 +2,27 @@ namespace Asisya.Domain.Entities;
 
 public sealed class Customer
 {
-    public Guid CustomerId { get; set; }
+    public Guid CustomerId { get; init; }
 
-    public string CompanyName { get; set; } = string.Empty;
+    public string CompanyName { get; init; } = string.Empty;
 
-    public string? ContactName { get; set; }
+    public string? ContactName { get; init; }
 
-    public string? ContactTitle { get; set; }
+    public string? ContactTitle { get; init; }
 
-    public string? Address { get; set; }
+    public string? Address { get; init; }
 
-    public string? City { get; set; }
+    public string? City { get; init; }
 
-    public string? Region { get; set; }
+    public string? Region { get; init; }
 
-    public string? PostalCode { get; set; }
+    public string? PostalCode { get; init; }
 
-    public string? Country { get; set; }
+    public string? Country { get; init; }
 
-    public string? Phone { get; set; }
+    public string? Phone { get; init; }
 
-    public string? Fax { get; set; }
+    public string? Fax { get; init; }
 
-    public ICollection<Order> Orders { get; set; } = new List<Order>();
+    public ICollection<Order> Orders { get; } = new List<Order>();
 }

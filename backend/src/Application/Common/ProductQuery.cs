@@ -1,18 +1,47 @@
+using System.Globalization;
+using Asisya.Application.Catalog;
+
 namespace Asisya.Application.Common;
 
+public enum ProductSortField
+{
+    CreatedAt,
+    Name,
+    Price,
+    Stock
+}
+
+/// <summary>Parámetros de <c>GET /Products</c>: paginación, filtros, búsqueda y orden.</summary>
 public sealed class ProductQuery
 {
+    public const string DefaultSort = "createdAt";
+
+    private static readonly Dictionary<string, ProductSortField> SortFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["createdAt"] = ProductSortField.CreatedAt,
+        ["name"] = ProductSortField.Name,
+        ["productName"] = ProductSortField.Name,
+        ["price"] = ProductSortField.Price,
+        ["unitPrice"] = ProductSortField.Price,
+        ["stock"] = ProductSortField.Stock,
+        ["unitsInStock"] = ProductSortField.Stock
+    };
+
+    public static IReadOnlyCollection<string> AllowedSortFields => SortFields.Keys;
+
+    /// <summary>Número de página, desde 1.</summary>
     public int Page { get; set; } = 1;
 
-    public int PageSize { get; set; } = 20;
+    /// <summary>Registros por página, entre 1 y 100.</summary>
+    public int PageSize { get; set; } = CatalogRules.DefaultPageSize;
 
+    /// <summary>Texto a buscar en el nombre o en la cantidad por unidad, sin distinguir mayúsculas.</summary>
     public string? Search { get; set; }
 
     public Guid? CategoryId { get; set; }
 
+    /// <summary>Nombre exacto de la categoría, sin distinguir mayúsculas.</summary>
     public string? CategoryName { get; set; }
-
-    public string? ProductName { get; set; }
 
     public decimal? MinPrice { get; set; }
 
@@ -24,33 +53,38 @@ public sealed class ProductQuery
 
     public bool? Discontinued { get; set; }
 
-    public string SortBy { get; set; } = "createdAt";
+    /// <summary>Campo de orden: createdAt, name, price o stock.</summary>
+    public string SortBy { get; set; } = DefaultSort;
 
     public bool Descending { get; set; } = true;
 
+    /// <summary>Las páginas con texto libre no se guardan en caché: sus claves no tienen límite.</summary>
+    public bool IsCacheable => string.IsNullOrEmpty(Search);
+
+    public static bool IsKnownSort(string? sortBy) => sortBy is not null && SortFields.ContainsKey(sortBy.Trim());
+
+    public ProductSortField ResolveSort() =>
+        SortFields.TryGetValue(SortBy.Trim(), out var field) ? field : ProductSortField.CreatedAt;
+
     public ProductQuery Normalize()
     {
-        if (Page < 1)
-        {
-            Page = 1;
-        }
-
-        PageSize = PageSize switch
-        {
-            < 1 => 20,
-            > 100 => 100,
-            _ => PageSize
-        };
-
         Search = string.IsNullOrWhiteSpace(Search) ? null : Search.Trim();
-        ProductName = string.IsNullOrWhiteSpace(ProductName) ? null : ProductName.Trim();
-        if (Search is null && ProductName is not null)
-        {
-            Search = ProductName;
-        }
-
         CategoryName = string.IsNullOrWhiteSpace(CategoryName) ? null : CategoryName.Trim();
-        SortBy = string.IsNullOrWhiteSpace(SortBy) ? "createdAt" : SortBy.Trim();
+        SortBy = string.IsNullOrWhiteSpace(SortBy) ? DefaultSort : SortBy.Trim();
         return this;
     }
+
+    public string CacheKey() => string.Join(
+        '|',
+        Page.ToString(CultureInfo.InvariantCulture),
+        PageSize.ToString(CultureInfo.InvariantCulture),
+        CategoryId?.ToString("N"),
+        CategoryName?.ToUpperInvariant(),
+        MinPrice?.ToString(CultureInfo.InvariantCulture),
+        MaxPrice?.ToString(CultureInfo.InvariantCulture),
+        MinStock?.ToString(CultureInfo.InvariantCulture),
+        MaxStock?.ToString(CultureInfo.InvariantCulture),
+        Discontinued?.ToString(),
+        ResolveSort().ToString(),
+        Descending.ToString());
 }

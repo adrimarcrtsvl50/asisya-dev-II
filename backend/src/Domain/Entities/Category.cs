@@ -4,24 +4,34 @@ namespace Asisya.Domain.Entities;
 
 public sealed class Category
 {
-    public Guid Id { get; set; }
+    public const int NameMaxLength = 100;
 
-    public string Name { get; set; } = string.Empty;
+    public const int DescriptionMaxLength = 500;
 
-    public string Description { get; set; } = string.Empty;
+    public const int PictureContentTypeMaxLength = 80;
 
-    public byte[] Picture { get; set; } = [];
+    private Category()
+    {
+    }
 
-    public string PictureContentType { get; set; } = "image/svg+xml";
+    public Guid Id { get; private set; }
 
-    public DateTime CreatedAt { get; set; }
+    public string Name { get; private set; } = string.Empty;
 
-    public ICollection<Product> Products { get; set; } = new List<Product>();
+    public string Description { get; private set; } = string.Empty;
+
+    public byte[] Picture { get; private set; } = [];
+
+    public string PictureContentType { get; private set; } = string.Empty;
+
+    public DateTime CreatedAt { get; private set; }
+
+    public ICollection<Product> Products { get; } = new List<Product>();
 
     public static Category Create(
         Guid id,
         string name,
-        string description,
+        string? description,
         byte[] picture,
         string pictureContentType,
         DateTime createdAt)
@@ -34,6 +44,11 @@ public sealed class Category
         if (string.IsNullOrWhiteSpace(name))
         {
             throw new DomainException("El nombre de la categoría es obligatorio.");
+        }
+
+        if (name.Trim().Length > NameMaxLength)
+        {
+            throw new DomainException($"El nombre de la categoría admite hasta {NameMaxLength} caracteres.");
         }
 
         if (picture is null || picture.Length == 0)

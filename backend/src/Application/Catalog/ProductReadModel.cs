@@ -1,5 +1,6 @@
 namespace Asisya.Application.Catalog;
 
+/// <summary>Proyección de lectura de un producto con los nombres de su categoría y proveedor.</summary>
 public sealed class ProductReadModel
 {
     public Guid Id { get; init; }
@@ -16,10 +17,6 @@ public sealed class ProductReadModel
 
     public string? CategoryDescription { get; init; }
 
-    public byte[]? CategoryPicture { get; init; }
-
-    public string? CategoryPictureContentType { get; init; }
-
     public string QuantityPerUnit { get; init; } = string.Empty;
 
     public decimal UnitPrice { get; init; }
@@ -33,4 +30,6 @@ public sealed class ProductReadModel
     public bool Discontinued { get; init; }
 
     public DateTime CreatedAt { get; init; }
+
+    public uint Version { get; init; }
 }

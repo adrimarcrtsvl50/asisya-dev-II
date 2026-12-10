@@ -15,6 +15,4 @@ public interface IProductRepository
     Task AddAsync(Product product, CancellationToken cancellationToken);
 
     void Remove(Product product);
-
-    Task<int> BulkInsertAsync(IReadOnlyList<Product> products, CancellationToken cancellationToken);
 }

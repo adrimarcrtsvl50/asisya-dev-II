@@ -2,58 +2,62 @@ using Asisya.Application.Abstractions.Jobs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Asisya.Infrastructure.Jobs;
 
-public sealed class BulkJobWorker : BackgroundService
+/// <summary>
+/// Procesa los trabajos de carga pendientes. Cada réplica corre uno: la base reparte el trabajo
+/// (<c>FOR UPDATE SKIP LOCKED</c>), así que no se pisan entre ellas.
+/// </summary>
+public sealed class BulkJobWorker(
+    IServiceScopeFactory scopes,
+    IBulkJobSignal signal,
+    IOptions<BulkJobOptions> options,
+    ILogger<BulkJobWorker> logger) : BackgroundService
 {
-    private readonly IBulkJobReader _reader;
-    private readonly IServiceScopeFactory _scopes;
-    private readonly ILogger<BulkJobWorker> _logger;
-
-    public BulkJobWorker(IBulkJobReader reader, IServiceScopeFactory scopes, ILogger<BulkJobWorker> logger)
-    {
-        _reader = reader;
-        _scopes = scopes;
-        _logger = logger;
-    }
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try
+        if (!options.Value.WorkerEnabled)
         {
-            await foreach (var jobId in _reader.ReadAllAsync(stoppingToken))
-            {
-                await ProcessAsync(jobId, stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-        }
-    }
-
-    private async Task ProcessAsync(Guid jobId, CancellationToken cancellationToken)
-    {
-        await using var scope = _scopes.CreateAsyncScope();
-        var store = scope.ServiceProvider.GetRequiredService<IBulkJobStore>();
-        var generator = scope.ServiceProvider.GetRequiredService<IRandomProductGenerator>();
-        var job = store.Get(jobId);
-        if (job is null)
-        {
+            logger.LogInformation("El trabajador de cargas está desactivado en esta instancia.");
             return;
         }
 
-        store.MarkRunning(jobId);
-        try
+        var pollInterval = TimeSpan.FromSeconds(Math.Max(0.1, options.Value.PollIntervalSeconds));
+
+        while (!stoppingToken.IsCancellationRequested)
         {
-            var result = await generator.ExecuteAsync(job.Quantity, job.CategoryNames, cancellationToken);
-            store.MarkCompleted(jobId, result.Created, result.ElapsedMilliseconds);
-            _logger.LogInformation("Trabajo {JobId} completó {Created} productos.", jobId, result.Created);
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "El trabajo {JobId} falló.", jobId);
-            store.MarkFailed(jobId, exception.Message);
+            var processed = false;
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                var processor = scope.ServiceProvider.GetRequiredService<IBulkJobProcessor>();
+                processed = await processor.ProcessNextAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception exception)
+            {
+                // Una excepción sin atrapar detendría el host entero: se registra y se sigue sondeando.
+                logger.LogError(exception, "Error al procesar la cola de cargas.");
+            }
+
+            if (processed)
+            {
+                continue;
+            }
+
+            try
+            {
+                await signal.WaitAsync(pollInterval, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
         }
     }
 }

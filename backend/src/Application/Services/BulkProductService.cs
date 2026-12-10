@@ -5,6 +5,7 @@ using Asisya.Application.Abstractions.Persistence;
 using Asisya.Application.Catalog;
 using Asisya.Application.Common;
 using Asisya.Application.Dtos;
+using Asisya.Application.Mapping;
 using Asisya.Domain.Entities;
 using Asisya.Domain.Exceptions;
 using FluentValidation;
@@ -12,203 +13,197 @@ using Microsoft.Extensions.Logging;
 
 namespace Asisya.Application.Services;
 
-public sealed class BulkProductService : IRandomProductGenerator
+/// <summary>Reglas con las que se toman y reintentan los trabajos de carga en segundo plano.</summary>
+public sealed record BulkJobPolicy(TimeSpan Lease, int MaxAttempts);
+
+/// <summary>
+/// Carga masiva de productos: generación aleatoria (síncrona o como trabajo en segundo plano)
+/// e inserción de lotes explícitos. Toda carga es atómica.
+/// </summary>
+public sealed class BulkProductService(
+    ICategoryRepository categories,
+    ISupplierRepository suppliers,
+    IProductBulkWriter writer,
+    IBulkJobRepository jobs,
+    IUnitOfWork unitOfWork,
+    IBulkJobSignal signal,
+    ICatalogCache cache,
+    IValidator<GenerateProductsRequestDto> generateValidator,
+    IValidator<CreateProductsBatchRequestDto> batchValidator,
+    BulkJobPolicy policy,
+    TimeProvider clock,
+    ILogger<BulkProductService> logger) : IBulkJobProcessor
 {
-    private readonly ICategoryRepository _categories;
-    private readonly ISupplierRepository _suppliers;
-    private readonly IProductRepository _products;
-    private readonly ICatalogCache _cache;
-    private readonly IValidator<BulkGenerateProductsRequestDto> _validator;
-    private readonly IValidator<CreateProductRequestDto> _itemValidator;
-    private readonly IBulkJobStore _jobs;
-    private readonly IBulkJobQueue _queue;
-    private readonly ILogger<BulkProductService> _logger;
-
-    public BulkProductService(
-        ICategoryRepository categories,
-        ISupplierRepository suppliers,
-        IProductRepository products,
-        ICatalogCache cache,
-        IValidator<BulkGenerateProductsRequestDto> validator,
-        IValidator<CreateProductRequestDto> itemValidator,
-        IBulkJobStore jobs,
-        IBulkJobQueue queue,
-        ILogger<BulkProductService> logger)
-    {
-        _categories = categories;
-        _suppliers = suppliers;
-        _products = products;
-        _cache = cache;
-        _validator = validator;
-        _itemValidator = itemValidator;
-        _jobs = jobs;
-        _queue = queue;
-        _logger = logger;
-    }
-
-    public async Task<BulkGenerateProductsResponseDto> CreateRandomAsync(BulkGenerateProductsRequestDto request, CancellationToken cancellationToken)
-    {
-        var validation = await _validator.ValidateAsync(request, cancellationToken);
-        if (!validation.IsValid)
-        {
-            throw new ValidationFailedException(validation);
-        }
-
-        if (request.Mode.Equals("async", StringComparison.OrdinalIgnoreCase))
-        {
-            var job = _jobs.Create(request.ResolvedCount, request.CategoryNames);
-            await _queue.EnqueueAsync(job.Id, cancellationToken);
-            return new BulkGenerateProductsResponseDto(
-                "Queued", 0, 0, "in-memory-channel", job.Id, request.ResolvedCount, 0);
-        }
-
-        var result = await ExecuteAsync(request.ResolvedCount, request.CategoryNames, cancellationToken);
-        return new BulkGenerateProductsResponseDto(
-            "Completed", result.Created, result.ElapsedMilliseconds, result.Strategy, null, request.ResolvedCount, result.Created);
-    }
-
-    public async Task<BulkGenerateProductsResponseDto> CreateManyAsync(
-        IReadOnlyList<CreateProductRequestDto> items,
+    public async Task<BulkOperationResponseDto> GenerateAsync(
+        GenerateProductsRequestDto request,
+        string requestedBy,
         CancellationToken cancellationToken)
     {
-        if (items.Count is < 1 or > CatalogRules.MaxBulkQuantity)
+        ArgumentNullException.ThrowIfNull(request);
+        await generateValidator.EnsureValidAsync(request, cancellationToken);
+
+        // Se comprueba antes de encolar: si faltan las categorías, el cliente lo sabe en el acto.
+        var targets = await ResolveTargetsAsync(request.Categories, cancellationToken);
+
+        if (string.Equals(request.Mode, BulkModes.Async, StringComparison.OrdinalIgnoreCase))
         {
-            throw new DomainException($"El lote debe tener entre 1 y {CatalogRules.MaxBulkQuantity} productos.");
+            var job = BulkJob.Queue(Guid.NewGuid(), request.Count, request.Categories, requestedBy, Now);
+            await jobs.AddAsync(job, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            signal.Notify();
+            return new BulkOperationResponseDto(BulkStatuses.Queued, request.Count, 0, 0, CatalogRules.CopyStrategy, job.Id);
         }
 
-        foreach (var item in items)
+        var watch = Stopwatch.StartNew();
+        var inserted = await writer.WriteAsync(
+            RandomProductFactory.Generate(request.Count, targets.Categories, targets.SupplierIds, Now),
+            cancellationToken);
+        watch.Stop();
+
+        await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
+        logger.LogInformation("Carga masiva: {Inserted} productos en {Elapsed} ms.", inserted, watch.ElapsedMilliseconds);
+        return new BulkOperationResponseDto(
+            BulkStatuses.Completed, request.Count, inserted, watch.ElapsedMilliseconds, CatalogRules.CopyStrategy, null);
+    }
+
+    public async Task<BulkOperationResponseDto> CreateBatchAsync(
+        CreateProductsBatchRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await batchValidator.EnsureValidAsync(request, cancellationToken);
+        await EnsureReferencesExistAsync(request.Items, cancellationToken);
+
+        var createdAt = Now;
+        var watch = Stopwatch.StartNew();
+        var inserted = await writer.WriteAsync(
+            request.Items.Select(item => ProductMapper.ToEntity(item, Guid.NewGuid(), createdAt)),
+            cancellationToken);
+        watch.Stop();
+
+        await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
+        return new BulkOperationResponseDto(
+            BulkStatuses.Completed, request.Items.Count, inserted, watch.ElapsedMilliseconds, CatalogRules.CopyStrategy, null);
+    }
+
+    public async Task<BulkJobDto> GetJobAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var job = await jobs.FindAsync(id, cancellationToken)
+            ?? throw new NotFoundException("El trabajo de carga no existe.");
+        return BulkJobMapper.ToDto(job);
+    }
+
+    public async Task<bool> ProcessNextAsync(CancellationToken cancellationToken)
+    {
+        var job = await jobs.TryClaimNextAsync(policy.Lease, policy.MaxAttempts, cancellationToken);
+        if (job is null)
         {
-            var validation = await _itemValidator.ValidateAsync(item, cancellationToken);
-            if (!validation.IsValid)
+            return false;
+        }
+
+        var leaseToken = job.LeaseToken
+            ?? throw new InvalidOperationException("El trabajo tomado no tiene titular.");
+
+        try
+        {
+            var targets = await ResolveTargetsAsync(job.CategoryNames, cancellationToken);
+            var result = await writer.WriteForJobAsync(
+                job.Id,
+                leaseToken,
+                RandomProductFactory.Generate(job.RequestedCount, targets.Categories, targets.SupplierIds, Now),
+                cancellationToken);
+
+            if (result.Completed)
             {
-                throw new ValidationFailedException(validation);
+                await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
+                logger.LogInformation(
+                    "Trabajo {JobId}: {Inserted} productos en {Elapsed} ms.", job.Id, result.Inserted, result.ElapsedMilliseconds);
+            }
+            else
+            {
+                logger.LogWarning("Trabajo {JobId}: otra instancia lo tomó; esta carga se descartó.", job.Id);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // La instancia se está apagando: el trabajo vuelve a la cola sin gastar el intento.
+            await jobs.ReleaseAsync(job.Id, leaseToken, refundAttempt: true, CancellationToken.None);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "El trabajo {JobId} falló en el intento {Attempt}.", job.Id, job.Attempts);
+
+            // Un error de negocio no se arregla reintentando; uno inesperado se reintenta hasta agotar los intentos.
+            if (exception is DomainException || job.Attempts >= policy.MaxAttempts)
+            {
+                await jobs.MarkFailedAsync(job.Id, leaseToken, Truncate(exception.Message), CancellationToken.None);
+            }
+            else
+            {
+                await jobs.ReleaseAsync(job.Id, leaseToken, refundAttempt: false, CancellationToken.None);
             }
         }
 
+        return true;
+    }
+
+    private DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    private static string Truncate(string message) =>
+        message.Length <= BulkJob.ErrorMaxLength ? message : message[..BulkJob.ErrorMaxLength];
+
+    private async Task<(IReadOnlyList<CategorySummary> Categories, IReadOnlyList<Guid> SupplierIds)> ResolveTargetsAsync(
+        IReadOnlyCollection<string>? requestedNames,
+        CancellationToken cancellationToken)
+    {
+        var names = requestedNames is { Count: > 0 }
+            ? requestedNames
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray()
+            : [.. CatalogRules.DefaultBulkCategories];
+
+        var byName = new Dictionary<string, CategorySummary>(StringComparer.OrdinalIgnoreCase);
+        foreach (var category in await categories.GetByNamesAsync(names, cancellationToken))
+        {
+            byName.TryAdd(category.Name, category);
+        }
+
+        var missing = names.Where(name => !byName.ContainsKey(name)).ToArray();
+        if (missing.Length > 0)
+        {
+            throw new DomainException($"Crea primero las categorías {string.Join(" y ", missing)} con POST /Category.");
+        }
+
+        var supplierIds = await suppliers.ListIdsAsync(cancellationToken);
+        if (supplierIds.Count == 0)
+        {
+            throw new DomainException("No hay proveedores registrados para asociar los productos.");
+        }
+
+        return (names.Select(name => byName[name]).ToList(), supplierIds);
+    }
+
+    private async Task EnsureReferencesExistAsync(
+        IReadOnlyList<CreateProductRequestDto> items,
+        CancellationToken cancellationToken)
+    {
         foreach (var categoryId in items.Select(item => item.CategoryId).Distinct())
         {
-            if (!await _categories.ExistsAsync(categoryId, cancellationToken))
+            if (!await categories.ExistsAsync(categoryId, cancellationToken))
             {
-                throw new NotFoundException("La categoría no existe.");
+                throw new ValidationFailedException("items.categoryId", $"La categoría {categoryId} no existe.");
             }
         }
 
         foreach (var supplierId in items.Select(item => item.SupplierId).Distinct())
         {
-            if (!await _suppliers.ExistsAsync(supplierId, cancellationToken))
+            if (!await suppliers.ExistsAsync(supplierId, cancellationToken))
             {
-                throw new NotFoundException("El proveedor no existe.");
+                throw new ValidationFailedException("items.supplierId", $"El proveedor {supplierId} no existe.");
             }
         }
-
-        var watch = Stopwatch.StartNew();
-        var created = await InsertBatchesAsync(items.Select(ToExplicitProduct).ToList(), cancellationToken);
-        watch.Stop();
-        return new BulkGenerateProductsResponseDto(
-            "Completed", created, watch.ElapsedMilliseconds, "postgresql-binary-copy", null, items.Count, created);
-    }
-
-    public Task<BulkExecutionResult> ExecuteAsync(
-        int quantity,
-        IReadOnlyList<string>? categoryNames,
-        CancellationToken cancellationToken) =>
-        ExecuteCoreAsync(quantity, categoryNames, cancellationToken);
-
-    private async Task<BulkExecutionResult> ExecuteCoreAsync(
-        int quantity,
-        IReadOnlyList<string>? categoryNames,
-        CancellationToken cancellationToken)
-    {
-        var categories = await ResolveCategoriesAsync(categoryNames, cancellationToken);
-        var suppliers = await _suppliers.ListAsync(cancellationToken);
-        if (suppliers.Count == 0)
-        {
-            throw new DomainException("No hay proveedores registrados para asociar los productos.");
-        }
-
-        var buffer = new List<Product>(CatalogRules.BulkBatchSize);
-        var created = 0;
-        var watch = Stopwatch.StartNew();
-
-        for (var index = 0; index < quantity; index++)
-        {
-            buffer.Add(RandomProductFactory.Create(
-                categories[index % categories.Count],
-                suppliers[index % suppliers.Count],
-                index));
-
-            if (buffer.Count == CatalogRules.BulkBatchSize)
-            {
-                created += await InsertBatchesAsync(buffer, cancellationToken);
-                buffer.Clear();
-            }
-        }
-
-        if (buffer.Count > 0)
-        {
-            created += await InsertBatchesAsync(buffer, cancellationToken);
-        }
-
-        watch.Stop();
-        _logger.LogInformation(
-            "Carga masiva completada: {Created} productos en {Elapsed} ms con COPY binario.",
-            created,
-            watch.ElapsedMilliseconds);
-
-        return new BulkExecutionResult(created, watch.ElapsedMilliseconds, "postgresql-binary-copy");
-    }
-
-    public BulkJobState GetJob(Guid id) =>
-        _jobs.Get(id) ?? throw new NotFoundException("El trabajo de carga no existe.");
-
-    private async Task<int> InsertBatchesAsync(List<Product> products, CancellationToken cancellationToken)
-    {
-        var created = 0;
-        for (var offset = 0; offset < products.Count; offset += CatalogRules.BulkBatchSize)
-        {
-            var count = Math.Min(CatalogRules.BulkBatchSize, products.Count - offset);
-            created += await _products.BulkInsertAsync(products.GetRange(offset, count), cancellationToken);
-        }
-
-        _cache.InvalidateProducts();
-        _logger.LogInformation("Se insertaron {Created} productos con COPY binario.", created);
-        return created;
-    }
-
-    private static Product ToExplicitProduct(CreateProductRequestDto item) =>
-        Product.Create(
-            Guid.NewGuid(),
-            item.ProductName,
-            item.SupplierId,
-            item.CategoryId,
-            string.IsNullOrWhiteSpace(item.QuantityPerUnit) ? "1 unidad" : item.QuantityPerUnit,
-            item.UnitPrice,
-            item.UnitsInStock,
-            item.UnitsOnOrder,
-            item.ReorderLevel,
-            item.Discontinued,
-            DateTime.UtcNow);
-
-    private async Task<IReadOnlyList<Category>> ResolveCategoriesAsync(
-        IReadOnlyList<string>? categoryNames,
-        CancellationToken cancellationToken)
-    {
-        var requiredNames = categoryNames is { Count: > 0 }
-            ? categoryNames.Select(name => name.Trim()).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
-            : CatalogRules.BulkCategories;
-        var categories = await _categories.GetByNamesAsync(requiredNames, cancellationToken);
-        var missing = requiredNames
-            .Where(required => categories.All(category => !category.Name.Equals(required, StringComparison.OrdinalIgnoreCase)))
-            .ToArray();
-
-        if (missing.Length > 0)
-        {
-            throw new DomainException(
-                $"Crea primero las categorías {string.Join(" y ", missing)}.");
-        }
-
-        return requiredNames
-            .Select(required => categories.First(category => category.Name.Equals(required, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
     }
 }

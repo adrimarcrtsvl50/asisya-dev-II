@@ -3,12 +3,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Asisya.Infrastructure.Persistence;
 
-public sealed class AsisyaDbContext : DbContext
+public sealed class AsisyaDbContext(DbContextOptions<AsisyaDbContext> options) : DbContext(options)
 {
-    public AsisyaDbContext(DbContextOptions<AsisyaDbContext> options) : base(options)
-    {
-    }
-
     public DbSet<Category> Categories => Set<Category>();
 
     public DbSet<Supplier> Suppliers => Set<Supplier>();
@@ -27,13 +23,14 @@ public sealed class AsisyaDbContext : DbContext
 
     public DbSet<UserAccount> Users => Set<UserAccount>();
 
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-    {
-        optionsBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
-    }
+    public DbSet<BulkJob> BulkJobs => Set<BulkJob>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        ArgumentNullException.ThrowIfNull(modelBuilder);
+
+        // Búsqueda por trigramas (ILIKE '%texto%' con índice GIN).
+        modelBuilder.HasPostgresExtension("pg_trgm");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AsisyaDbContext).Assembly);
     }
 }

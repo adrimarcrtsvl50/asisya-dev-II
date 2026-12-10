@@ -2,17 +2,17 @@ namespace Asisya.Domain.Entities;
 
 public sealed class OrderDetail
 {
-    public Guid OrderId { get; set; }
+    public Guid OrderId { get; init; }
 
-    public Order Order { get; set; } = null!;
+    public Order Order { get; init; } = null!;
 
-    public Guid ProductId { get; set; }
+    public Guid ProductId { get; init; }
 
-    public Product Product { get; set; } = null!;
+    public Product Product { get; init; } = null!;
 
-    public decimal UnitPrice { get; set; }
+    public decimal UnitPrice { get; init; }
 
-    public short Quantity { get; set; }
+    public short Quantity { get; init; }
 
-    public decimal Discount { get; set; }
+    public decimal Discount { get; init; }
 }

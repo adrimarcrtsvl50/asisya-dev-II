@@ -6,41 +6,33 @@ using FluentValidation;
 
 namespace Asisya.Application.Services;
 
-public sealed class AuthService
+public sealed class AuthService(
+    IUserRepository users,
+    IPasswordHasher passwords,
+    IJwtTokenGenerator tokens,
+    IValidator<LoginRequest> validator)
 {
-    private readonly IUserRepository _users;
-    private readonly IPasswordHasher _passwords;
-    private readonly IJwtTokenGenerator _tokens;
-    private readonly IValidator<LoginRequest> _validator;
-
-    public AuthService(
-        IUserRepository users,
-        IPasswordHasher passwords,
-        IJwtTokenGenerator tokens,
-        IValidator<LoginRequest> validator)
-    {
-        _users = users;
-        _passwords = passwords;
-        _tokens = tokens;
-        _validator = validator;
-    }
+    private const string InvalidCredentials = "Usuario o contraseña incorrectos.";
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
     {
-        var validation = await _validator.ValidateAsync(request, cancellationToken);
-        if (!validation.IsValid)
+        ArgumentNullException.ThrowIfNull(request);
+        await validator.EnsureValidAsync(request, cancellationToken);
+
+        var user = await users.FindByUsernameAsync(request.Username.Trim(), cancellationToken);
+        if (user is null)
         {
-            throw new ValidationFailedException(validation);
+            // Mismo trabajo que una verificación real: el tiempo de respuesta no delata si el usuario existe.
+            _ = passwords.Hash(request.Password);
+            throw new UnauthorizedAppException(InvalidCredentials);
         }
 
-        var username = request.Username.Trim();
-        var user = await _users.GetByUsernameAsync(username, cancellationToken);
-        if (user is null || !_passwords.Verify(user.PasswordHash, request.Password))
+        if (!passwords.Verify(user.PasswordHash, request.Password))
         {
-            throw new UnauthorizedAppException("Usuario o contraseña incorrectos.");
+            throw new UnauthorizedAppException(InvalidCredentials);
         }
 
-        var token = _tokens.Create(user);
+        var token = tokens.Create(user);
         return new LoginResponse(token.AccessToken, token.ExpiresAt, "Bearer", user.Username, user.Role);
     }
 }

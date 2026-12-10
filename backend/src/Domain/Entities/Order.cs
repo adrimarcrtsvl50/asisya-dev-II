@@ -2,39 +2,39 @@ namespace Asisya.Domain.Entities;
 
 public sealed class Order
 {
-    public Guid OrderId { get; set; }
+    public Guid OrderId { get; init; }
 
-    public Guid? CustomerId { get; set; }
+    public Guid? CustomerId { get; init; }
 
-    public Customer? Customer { get; set; }
+    public Customer? Customer { get; init; }
 
-    public Guid? EmployeeId { get; set; }
+    public Guid? EmployeeId { get; init; }
 
-    public Employee? Employee { get; set; }
+    public Employee? Employee { get; init; }
 
-    public DateTime? OrderDate { get; set; }
+    public DateTime? OrderDate { get; init; }
 
-    public DateTime? RequiredDate { get; set; }
+    public DateTime? RequiredDate { get; init; }
 
-    public DateTime? ShippedDate { get; set; }
+    public DateTime? ShippedDate { get; init; }
 
-    public Guid? ShipVia { get; set; }
+    public Guid? ShipVia { get; init; }
 
-    public Shipper? Shipper { get; set; }
+    public Shipper? Shipper { get; init; }
 
-    public decimal Freight { get; set; }
+    public decimal Freight { get; init; }
 
-    public string? ShipName { get; set; }
+    public string? ShipName { get; init; }
 
-    public string? ShipAddress { get; set; }
+    public string? ShipAddress { get; init; }
 
-    public string? ShipCity { get; set; }
+    public string? ShipCity { get; init; }
 
-    public string? ShipRegion { get; set; }
+    public string? ShipRegion { get; init; }
 
-    public string? ShipPostalCode { get; set; }
+    public string? ShipPostalCode { get; init; }
 
-    public string? ShipCountry { get; set; }
+    public string? ShipCountry { get; init; }
 
-    public ICollection<OrderDetail> OrderDetails { get; set; } = new List<OrderDetail>();
+    public ICollection<OrderDetail> OrderDetails { get; } = new List<OrderDetail>();
 }

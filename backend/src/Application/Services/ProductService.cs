@@ -1,175 +1,143 @@
 using Asisya.Application.Abstractions.Caching;
 using Asisya.Application.Abstractions.Persistence;
-using Asisya.Application.Catalog;
 using Asisya.Application.Common;
 using Asisya.Application.Dtos;
 using Asisya.Application.Mapping;
-using Asisya.Domain.Exceptions;
 using FluentValidation;
 
 namespace Asisya.Application.Services;
 
-public sealed class ProductService
+public sealed class ProductService(
+    IProductRepository products,
+    ICategoryRepository categories,
+    ISupplierRepository suppliers,
+    IUnitOfWork unitOfWork,
+    ICatalogCache cache,
+    CategoryPictureReader pictures,
+    IValidator<ProductQuery> queryValidator,
+    IValidator<CreateProductRequestDto> createValidator,
+    IValidator<UpdateProductRequestDto> updateValidator,
+    TimeProvider clock)
 {
-    private static readonly TimeSpan ListTtl = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan ListTtl = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DetailTtl = TimeSpan.FromMinutes(5);
 
-    private readonly IProductRepository _products;
-    private readonly ICategoryRepository _categories;
-    private readonly ISupplierRepository _suppliers;
-    private readonly IUnitOfWork _unitOfWork;
-    private readonly ICatalogCache _cache;
-    private readonly IValidator<CreateProductRequestDto> _createValidator;
-    private readonly IValidator<UpdateProductRequestDto> _updateValidator;
-
-    public ProductService(
-        IProductRepository products,
-        ICategoryRepository categories,
-        ISupplierRepository suppliers,
-        IUnitOfWork unitOfWork,
-        ICatalogCache cache,
-        IValidator<CreateProductRequestDto> createValidator,
-        IValidator<UpdateProductRequestDto> updateValidator)
+    public async Task<PagedResultDto<ProductListItemDto>> SearchAsync(ProductQuery query, CancellationToken cancellationToken)
     {
-        _products = products;
-        _categories = categories;
-        _suppliers = suppliers;
-        _unitOfWork = unitOfWork;
-        _cache = cache;
-        _createValidator = createValidator;
-        _updateValidator = updateValidator;
+        ArgumentNullException.ThrowIfNull(query);
+        query.Normalize();
+        await queryValidator.EnsureValidAsync(query, cancellationToken);
+
+        if (!query.IsCacheable)
+        {
+            return await LoadPageAsync(query, cancellationToken);
+        }
+
+        return await cache.GetOrCreateAsync(
+            CacheRegions.Products,
+            $"list:{query.CacheKey()}",
+            ListTtl,
+            token => LoadPageAsync(query, token),
+            cancellationToken);
     }
 
-    public Task<PagedResultDto<ProductListItemDto>> SearchAsync(ProductQuery query, CancellationToken cancellationToken)
+    public async Task<ProductDetailDto> GetAsync(Guid id, CancellationToken cancellationToken)
     {
-        var normalized = query.Normalize();
-        var key = string.Join(':',
-            "products",
-            _cache.ProductVersion,
-            normalized.Page,
-            normalized.PageSize,
-            normalized.Search,
-            normalized.CategoryId,
-            normalized.CategoryName,
-            normalized.MinPrice,
-            normalized.MaxPrice,
-            normalized.MinStock,
-            normalized.MaxStock,
-            normalized.Discontinued,
-            normalized.SortBy,
-            normalized.Descending);
+        var product = await cache.GetOrCreateAsync(
+            CacheRegions.Products,
+            $"detail:{id:N}",
+            DetailTtl,
+            async token => await products.GetByIdAsync(id, token)
+                ?? throw new NotFoundException("El producto no existe."),
+            cancellationToken);
 
-        return _cache.GetOrCreateAsync(key, ListTtl, async ct =>
-        {
-            var (items, total) = await _products.SearchAsync(normalized, ct);
-            return new PagedResultDto<ProductListItemDto>
-            {
-                Items = items.Select(ProductMapper.ToResponse).ToList(),
-                Page = normalized.Page,
-                PageSize = normalized.PageSize,
-                TotalCount = total
-            };
-        }, cancellationToken);
-    }
-
-    public Task<ProductDetailDto> GetAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var key = $"product:{_cache.ProductVersion}:{id}";
-        return _cache.GetOrCreateAsync(key, DetailTtl, async ct =>
-        {
-            var product = await _products.GetByIdAsync(id, ct)
-                ?? throw new NotFoundException("El producto no existe.");
-            return ProductMapper.ToDetail(product);
-        }, cancellationToken);
+        var picture = await pictures.GetAsync(product.CategoryId, cancellationToken);
+        return ProductMapper.ToDetail(product, picture);
     }
 
     public async Task<ProductDetailDto> CreateAsync(CreateProductRequestDto request, CancellationToken cancellationToken)
     {
-        var validation = await _createValidator.ValidateAsync(request, cancellationToken);
-        if (!validation.IsValid)
-        {
-            throw new ValidationFailedException(validation);
-        }
+        ArgumentNullException.ThrowIfNull(request);
+        await createValidator.EnsureValidAsync(request, cancellationToken);
+        await EnsureReferencesExistAsync(request, cancellationToken);
 
-        await EnsureReferencesAsync(request.CategoryId, request.SupplierId, cancellationToken);
-        var product = Build(Guid.NewGuid(), request.ProductName, request.SupplierId, request.CategoryId, request.QuantityPerUnit, request.UnitPrice, request.UnitsInStock, request.UnitsOnOrder, request.ReorderLevel, request.Discontinued);
-        await _products.AddAsync(product, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        _cache.InvalidateProducts();
+        var product = ProductMapper.ToEntity(request, Guid.NewGuid(), clock.GetUtcNow().UtcDateTime);
+        await products.AddAsync(product, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
         return await GetAsync(product.Id, cancellationToken);
     }
 
-    public async Task<ProductDetailDto> UpdateAsync(Guid id, UpdateProductRequestDto request, CancellationToken cancellationToken)
+    /// <param name="expectedVersions">
+    /// Versiones que el cliente considera vigentes (cabecera <c>If-Match</c>). Si se indican y ninguna
+    /// coincide con la actual, la actualización se rechaza.
+    /// </param>
+    public async Task<ProductDetailDto> UpdateAsync(
+        Guid id,
+        UpdateProductRequestDto request,
+        IReadOnlyCollection<uint>? expectedVersions,
+        CancellationToken cancellationToken)
     {
-        var validation = await _updateValidator.ValidateAsync(request, cancellationToken);
-        if (!validation.IsValid)
-        {
-            throw new ValidationFailedException(validation);
-        }
+        ArgumentNullException.ThrowIfNull(request);
+        await updateValidator.EnsureValidAsync(request, cancellationToken);
 
-        var product = await _products.GetTrackedByIdAsync(id, cancellationToken)
+        var product = await products.GetTrackedByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException("El producto no existe.");
 
-        await EnsureReferencesAsync(request.CategoryId, request.SupplierId, cancellationToken);
+        if (expectedVersions is not null && !expectedVersions.Contains(product.Version))
+        {
+            throw new PreconditionFailedException("El producto cambió desde que lo consultaste. Vuelve a cargarlo e inténtalo de nuevo.");
+        }
+
+        await EnsureReferencesExistAsync(request, cancellationToken);
         product.Update(
             request.ProductName,
             request.SupplierId,
             request.CategoryId,
-            string.IsNullOrWhiteSpace(request.QuantityPerUnit) ? "1 unidad" : request.QuantityPerUnit,
+            ProductMapper.QuantityPerUnitOrDefault(request.QuantityPerUnit),
             request.UnitPrice,
             request.UnitsInStock,
             request.UnitsOnOrder,
             request.ReorderLevel,
             request.Discontinued);
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        _cache.InvalidateProducts();
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
-        var product = await _products.GetTrackedByIdAsync(id, cancellationToken)
+        var product = await products.GetTrackedByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException("El producto no existe.");
-        _products.Remove(product);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-        _cache.InvalidateProducts();
+
+        products.Remove(product);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
     }
 
-    private async Task EnsureReferencesAsync(Guid categoryId, Guid supplierId, CancellationToken cancellationToken)
+    private async Task<PagedResultDto<ProductListItemDto>> LoadPageAsync(ProductQuery query, CancellationToken cancellationToken)
     {
-        if (!await _categories.ExistsAsync(categoryId, cancellationToken))
+        var (items, total) = await products.SearchAsync(query, cancellationToken);
+        return new PagedResultDto<ProductListItemDto>
         {
-            throw new NotFoundException("La categoría no existe.");
-        }
-
-        if (!await _suppliers.ExistsAsync(supplierId, cancellationToken))
-        {
-            throw new NotFoundException("El proveedor no existe.");
-        }
+            Items = items.Select(ProductMapper.ToListItem).ToList(),
+            Page = query.Page,
+            PageSize = query.PageSize,
+            TotalCount = total
+        };
     }
 
-    private static Domain.Entities.Product Build(
-        Guid id,
-        string productName,
-        Guid supplierId,
-        Guid categoryId,
-        string? quantityPerUnit,
-        decimal unitPrice,
-        int unitsInStock,
-        int unitsOnOrder,
-        int reorderLevel,
-        bool discontinued) =>
-        Domain.Entities.Product.Create(
-            id,
-            productName,
-            supplierId,
-            categoryId,
-            string.IsNullOrWhiteSpace(quantityPerUnit) ? "1 unidad" : quantityPerUnit,
-            unitPrice,
-            unitsInStock,
-            unitsOnOrder,
-            reorderLevel,
-            discontinued,
-            DateTime.UtcNow);
+    private async Task EnsureReferencesExistAsync(ProductWriteRequestDto request, CancellationToken cancellationToken)
+    {
+        if (!await categories.ExistsAsync(request.CategoryId, cancellationToken))
+        {
+            throw new ValidationFailedException(nameof(request.CategoryId), "La categoría no existe.");
+        }
+
+        if (!await suppliers.ExistsAsync(request.SupplierId, cancellationToken))
+        {
+            throw new ValidationFailedException(nameof(request.SupplierId), "El proveedor no existe.");
+        }
+    }
 }

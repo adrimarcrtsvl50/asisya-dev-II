@@ -17,10 +17,83 @@ namespace Asisya.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("Asisya.Domain.Entities.BulkJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.PrimitiveCollection<string[]>("CategoryNames")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("category_names");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("ElapsedMilliseconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("elapsed_ms");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<int>("InsertedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("inserted_count");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
+                    b.Property<DateTime?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_until");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("requested_by");
+
+                    b.Property<int>("RequestedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("requested_count");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_bulk_jobs_pending")
+                        .HasFilter("status IN (0, 1)");
+
+                    b.ToTable("bulk_jobs", (string)null);
+                });
 
             modelBuilder.Entity("Asisya.Domain.Entities.Category", b =>
                 {
@@ -56,9 +129,6 @@ namespace Asisya.Infrastructure.Persistence.Migrations
                         .HasColumnName("picture_content_type");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("Name")
-                        .IsUnique();
 
                     b.ToTable("categories", (string)null);
                 });
@@ -122,6 +192,18 @@ namespace Asisya.Infrastructure.Persistence.Migrations
                         .HasColumnName("region");
 
                     b.HasKey("CustomerId");
+
+                    b.HasIndex("City")
+                        .HasDatabaseName("ix_customers_city");
+
+                    b.HasIndex("CompanyName")
+                        .HasDatabaseName("ix_customers_company_name");
+
+                    b.HasIndex("PostalCode")
+                        .HasDatabaseName("ix_customers_postal_code");
+
+                    b.HasIndex("Region")
+                        .HasDatabaseName("ix_customers_region");
 
                     b.ToTable("customers", (string)null);
                 });
@@ -206,7 +288,18 @@ namespace Asisya.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("title");
 
+                    b.Property<string>("TitleOfCourtesy")
+                        .HasMaxLength(25)
+                        .HasColumnType("character varying(25)")
+                        .HasColumnName("title_of_courtesy");
+
                     b.HasKey("EmployeeId");
+
+                    b.HasIndex("LastName")
+                        .HasDatabaseName("ix_employees_last_name");
+
+                    b.HasIndex("PostalCode")
+                        .HasDatabaseName("ix_employees_postal_code");
 
                     b.HasIndex("ReportsTo");
 
@@ -285,7 +378,16 @@ namespace Asisya.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("EmployeeId");
 
+                    b.HasIndex("OrderDate")
+                        .HasDatabaseName("ix_orders_order_date");
+
+                    b.HasIndex("ShipPostalCode")
+                        .HasDatabaseName("ix_orders_ship_postal_code");
+
                     b.HasIndex("ShipVia");
+
+                    b.HasIndex("ShippedDate")
+                        .HasDatabaseName("ix_orders_shipped_date");
 
                     b.ToTable("orders", (string)null);
                 });
@@ -373,23 +475,42 @@ namespace Asisya.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("units_on_order");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CategoryId");
 
-                    b.HasIndex("Discontinued");
-
-                    b.HasIndex("ProductName");
-
                     b.HasIndex("SupplierId");
 
-                    b.HasIndex("UnitPrice");
+                    b.HasIndex("CreatedAt", "Id")
+                        .HasDatabaseName("ix_products_created_at_id");
 
-                    b.HasIndex("UnitsInStock")
-                        .HasDatabaseName("ix_products_units_in_stock");
+                    b.HasIndex("ProductName", "Id")
+                        .HasDatabaseName("ix_products_product_name_id");
+
+                    b.HasIndex("UnitPrice", "Id")
+                        .HasDatabaseName("ix_products_unit_price_id");
+
+                    b.HasIndex("UnitsInStock", "Id")
+                        .HasDatabaseName("ix_products_units_in_stock_id");
 
                     b.HasIndex("CategoryId", "Discontinued", "UnitPrice")
                         .HasDatabaseName("ix_products_category_discontinued_price");
+
+                    b.HasIndex(new[] { "ProductName" }, "ix_products_product_name_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "ProductName" }, "ix_products_product_name_trgm"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "ProductName" }, "ix_products_product_name_trgm"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex(new[] { "QuantityPerUnit" }, "ix_products_quantity_per_unit_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "QuantityPerUnit" }, "ix_products_quantity_per_unit_trgm"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "QuantityPerUnit" }, "ix_products_quantity_per_unit_trgm"), new[] { "gin_trgm_ops" });
 
                     b.ToTable("products", (string)null);
                 });
@@ -484,6 +605,12 @@ namespace Asisya.Infrastructure.Persistence.Migrations
                         .HasColumnName("region");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CompanyName")
+                        .HasDatabaseName("ix_suppliers_company_name");
+
+                    b.HasIndex("PostalCode")
+                        .HasDatabaseName("ix_suppliers_postal_code");
 
                     b.ToTable("suppliers", (string)null);
                 });
