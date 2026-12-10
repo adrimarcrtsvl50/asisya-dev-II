@@ -429,13 +429,14 @@ compromiso.
 | La misma carga con las réplicas eliminadas a mitad de camino | ninguna fila parcial; el trabajo termina en el segundo intento con 100.000 exactas |
 | Lecturas inmediatamente después de ver un trabajo de 100.000 como `Completed` (3 réplicas) | más de 1.100 por ronda, ninguna con el total anterior |
 | Lecturas con Redis detenido | 12 a 19 ms; solo la primera de cada réplica espera (en torno a 1 s) a detectar la caída |
-| Lectura con 30 usuarios simultáneos sobre 100.000 productos | entre 1.500 y 1.700 solicitudes por segundo, 0 % de errores |
+| Lectura con 30 usuarios simultáneos sobre 100.000 productos | entre 1.500 y 1.900 solicitudes por segundo, 0 % de errores |
 | Primera página del catálogo (p95) | 13 a 15 ms |
-| Página aleatoria con cualquier orden (p95) | 77 a 86 ms |
-| Filtro por categoría y rango de precio (p95) | 54 a 60 ms |
-| Búsqueda por texto (p95) | 22 a 28 ms |
-| Detalle con foto (p95) | 16 ms; 14 ms con `If-None-Match` (304) |
-| Alta, edición y borrado (p95) | 50 ms |
+| Página aleatoria con cualquier orden (p95) | 68 a 86 ms |
+| Filtro por categoría y rango de precio (p95) | 45 a 60 ms |
+| Búsqueda por texto (p95) | 21 a 28 ms |
+| Detalle con foto (p95) | 15 a 16 ms; 13 a 14 ms con `If-None-Match` (304) |
+| Alta, edición y borrado (p95) | 34 a 50 ms |
+| Las mismas lecturas y escrituras con un lector lento (120 kB/s) conectado a la salida del borde | sin cambios; registrando todas las solicitudes bajaban a unas 1.200 por segundo, con pausas de varios segundos |
 
 Para reproducirlas, con el stack levantado:
 
@@ -472,8 +473,12 @@ Toda la configuración llega por variables de entorno (en .NET, `__` separa los 
 | `Diagnostics__InstanceHeader` | Añadir `X-Instance-Id` para ver qué réplica respondió | `false` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Destino de trazas y métricas | sin exportar |
 
-Contenedor `web`: `API_UPSTREAM` (servicio de la API, por defecto `backend:8080`) y
-`TRUSTED_PROXY_CIDR` (red del balanceador que haya delante, si lo hay).
+Contenedor `web`: `API_UPSTREAM` (servicio de la API, por defecto `backend:8080`),
+`TRUSTED_PROXY_CIDR` (red del balanceador que haya delante, si lo hay) y `ACCESS_LOG_SUCCESS`.
+El borde solo registra las solicitudes que no terminan bien (4xx, 5xx y las que el cliente
+abandona): nginx escribe cada línea en su salida estándar y espera a que se lea, de modo que
+registrar todo el tráfico lo ata a la velocidad de quien lo lee (una terminal con
+`docker compose up` en primer plano, por ejemplo). `ACCESS_LOG_SUCCESS=1` las registra todas.
 
 Compose: `WEB_PORT`, `API_PORT` y `DB_PORT` cambian los puertos publicados. Un archivo `.env` en la
 raíz sobrescribe cualquier valor de `deploy/demo.env`.

@@ -16,6 +16,15 @@ set_real_ip_from ${TRUSTED_PROXY_CIDR};
 real_ip_header X-Forwarded-For;
 real_ip_recursive on;
 
+# Registro de accesos. nginx escribe cada línea en su salida estándar y espera a que alguien la
+# lea: con mucho tráfico, un lector lento (por ejemplo, una terminal con "docker compose up" en
+# primer plano) lo frena, y con él todas las solicitudes. Por eso solo se registran las que no
+# terminan bien (4xx, 5xx y las que el cliente abandona). ACCESS_LOG_SUCCESS=1 las registra todas.
+map $status $access_logged {
+    ~^[23]  "${ACCESS_LOG_SUCCESS}";
+    default 1;
+}
+
 # Una solicitud HTTP/1.0 puede llegar sin cabecera Host; hacia la API siempre se envía una.
 map $http_host $api_host {
     ""      localhost;
@@ -37,6 +46,8 @@ server {
 
     # Las redirecciones salen relativas: nginx no conoce el puerto público con el que se publica.
     absolute_redirect off;
+
+    access_log /var/log/nginx/access.log main if=$access_logged;
 
     include /etc/nginx/snippets/security-headers.conf;
     include /etc/nginx/snippets/problem-pages.conf;
@@ -84,6 +95,8 @@ server {
 server {
     listen 8080;
     server_name _;
+
+    access_log /var/log/nginx/access.log main if=$access_logged;
 
     include /etc/nginx/snippets/problem-pages.conf;
 

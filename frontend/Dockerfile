@@ -11,6 +11,8 @@ FROM nginxinc/nginx-unprivileged:1.28-alpine AS final
 ENV API_UPSTREAM=backend:8080
 # Red del balanceador que haya delante, si lo hay (por defecto, ninguna).
 ENV TRUSTED_PROXY_CIDR=127.0.0.1/32
+# Con 1 se registran también las solicitudes que terminan bien (por defecto, solo las fallidas).
+ENV ACCESS_LOG_SUCCESS=0
 # El arranque de la imagen publica el DNS del contenedor en NGINX_LOCAL_RESOLVERS para la plantilla.
 ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY nginx/security-headers.conf nginx/proxy.conf nginx/problem-pages.conf /etc/nginx/snippets/

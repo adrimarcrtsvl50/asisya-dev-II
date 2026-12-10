@@ -25,6 +25,13 @@ El contenedor `web` es el único punto de entrada:
   puede burlar falseando la cabecera.
 - Corre sin privilegios (imagen `nginx-unprivileged`), con cabeceras de seguridad, y solo comprime
   los archivos estáticos: las respuestas de la API ya vienen comprimidas y con su `ETag`.
+- Solo registra las solicitudes que no terminan bien (4xx, 5xx y las que el cliente abandona).
+  nginx escribe cada línea de registro en su salida estándar y espera a que alguien la lea. Con
+  todo el tráfico registrado, la prueba de carga pasaba con el stack en segundo plano y fallaba
+  con `docker compose up` en primer plano: la terminal no alcanzaba a mostrar unas 1.800 líneas
+  por segundo, Docker dejaba de vaciar la salida del contenedor y el proxy se detenía entre 5 y
+  15 segundos cada pocos segundos, con la API, la base y Redis ociosos. `ACCESS_LOG_SUCCESS=1`
+  vuelve a registrarlas todas.
 
 ## Alternativas
 
@@ -40,3 +47,5 @@ El contenedor `web` es el único punto de entrada:
   red del controlador de entrada se declara en `TRUSTED_PROXY_CIDR`.
 - El borde es una sola instancia en Compose. En un despliegue real se replica detrás del
   balanceador de la plataforma.
+- Las solicitudes correctas no dejan línea en el borde. Su seguimiento está en las trazas y
+  métricas que la API exporta con OpenTelemetry; el CI comprueba que el borde no las registre.
