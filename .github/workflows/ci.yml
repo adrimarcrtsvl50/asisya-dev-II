@@ -1,0 +1,65 @@
+name: CI Pipeline - Asisya Dev II
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  backend-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Configurar .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restaurar dependencias
+        run: dotnet restore backend/AsisyaProducts.sln
+
+      - name: Validar estilo de código (dotnet format)
+        run: dotnet format backend/AsisyaProducts.sln --verify-no-changes --verbosity diagnostic
+
+      - name: Compilar solución
+        run: dotnet build backend/AsisyaProducts.sln --configuration Release --no-restore
+
+      - name: Ejecutar pruebas unitarias
+        run: dotnet test backend/tests/UnitTests/Asisya.UnitTests.csproj --configuration Release --no-build
+
+      - name: Ejecutar pruebas de integración
+        run: dotnet test backend/tests/IntegrationTests/Asisya.IntegrationTests.csproj --configuration Release --no-build
+
+      - name: Verificar build Docker del Backend
+        run: docker build -f backend/src/Api/Dockerfile -t asisya-backend-ci ./backend
+
+  frontend-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias
+        working-directory: frontend
+        run: npm ci
+
+      - name: Validar estilo / lint y tipos
+        working-directory: frontend
+        run: npx tsc --noEmit && npm run lint --if-present
+
+      - name: Compilar aplicación React
+        working-directory: frontend
+        run: npm run build
+
+      - name: Verificar build Docker del Frontend
+        run: docker build -f frontend/Dockerfile -t asisya-frontend-ci ./frontend
