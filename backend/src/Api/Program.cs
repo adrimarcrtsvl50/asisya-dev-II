@@ -108,7 +108,6 @@ var app = builder.Build();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseSwagger();
 app.UseSwaggerUI();
-app.UseStaticFiles();
 app.UseCors("frontend");
 app.UseRateLimiter();
 app.UseAuthentication();

@@ -6,7 +6,6 @@ using Asisya.Infrastructure.Caching;
 using Asisya.Infrastructure.Jobs;
 using Asisya.Infrastructure.Persistence;
 using Asisya.Infrastructure.Persistence.Repositories;
-using Asisya.Application.Interfaces;
 using Asisya.Infrastructure.Security;
 using Asisya.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +39,6 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddSingleton<JwtTokenService>();
         services.AddSingleton<IJwtTokenGenerator>(provider => provider.GetRequiredService<JwtTokenService>());
-        services.AddSingleton<IJwtTokenService>(provider => provider.GetRequiredService<JwtTokenService>());
         services.AddMemoryCache();
         services.AddSingleton<ICategoryCache, MemoryCategoryCache>();
         services.AddSingleton<ICatalogCache, MemoryCatalogCache>();

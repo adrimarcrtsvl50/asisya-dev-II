@@ -3,14 +3,13 @@ using System.Security.Claims;
 using System.Text;
 using Asisya.Application.Abstractions.Security;
 using Asisya.Application.Dtos;
-using Asisya.Application.Interfaces;
 using Asisya.Domain.Entities;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Asisya.Infrastructure.Services;
 
-public sealed class JwtTokenService : IJwtTokenService, IJwtTokenGenerator
+public sealed class JwtTokenService : IJwtTokenGenerator
 {
     private readonly JwtOptions _options;
 
@@ -21,7 +20,7 @@ public sealed class JwtTokenService : IJwtTokenService, IJwtTokenGenerator
 
     public AuthToken Create(UserAccount user) => GenerateToken(user.Username, user.Role, user.Id);
 
-    public AuthToken GenerateToken(string username, string role, Guid userId)
+    private AuthToken GenerateToken(string username, string role, Guid userId)
     {
         var expiresAt = DateTime.UtcNow.Add(_options.Lifetime);
         var credentials = new SigningCredentials(
