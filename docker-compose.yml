@@ -6,8 +6,12 @@
 # Los servicios toman su configuración de deploy/demo.env. Un archivo .env en la raíz (opcional,
 # no versionado) sobrescribe esos valores y los puertos publicados (WEB_PORT, API_PORT, DB_PORT).
 
+# Nombre fijo del proyecto: los contenedores no dependen del nombre de la carpeta ni se mezclan
+# con otros proyectos de Compose de la misma máquina.
+name: asisya-catalogo
+
 x-api-image: &api-image
-  image: asisya-api:local
+  image: asisya-catalogo-api:local
   build:
     context: ./backend
     dockerfile: src/Api/Dockerfile
