@@ -96,7 +96,9 @@ public abstract class ProductWriteRequestValidator<T> : AbstractValidator<T>
 
         RuleFor(request => request.QuantityPerUnit)
             .MaximumLength(Product.QuantityPerUnitMaxLength).WithMessage($"La cantidad por unidad admite hasta {Product.QuantityPerUnitMaxLength} caracteres.")
-            .Must(TextRules.IsSingleLine).WithMessage("La cantidad por unidad no admite caracteres de control.");
+            .Must(TextRules.IsSingleLine).WithMessage("La cantidad por unidad no admite caracteres de control.")
+            .Must(quantity => string.IsNullOrWhiteSpace(quantity) || !quantity.TrimStart().StartsWith('-'))
+            .WithMessage("La cantidad por unidad no puede ser negativa.");
 
         RuleFor(request => request.UnitPrice)
             .GreaterThanOrEqualTo(0).WithMessage("El precio no puede ser negativo.")

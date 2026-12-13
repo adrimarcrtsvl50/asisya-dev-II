@@ -82,22 +82,25 @@ public static class ProductMapper
             product.Version);
     }
 
-    public static Product ToEntity(ProductWriteRequestDto request, Guid id, DateTime createdAt)
+    public static Product ToEntity(ProductWriteRequestDto request, Guid id, DateTime createdAt) =>
+        Product.Create(id, ToData(request), createdAt);
+
+    public static ProductData ToData(ProductWriteRequestDto request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return Product.Create(
-            id,
-            request.ProductName,
-            request.SupplierId,
-            request.CategoryId,
-            QuantityPerUnitOrDefault(request.QuantityPerUnit),
-            request.UnitPrice,
-            request.UnitsInStock,
-            request.UnitsOnOrder,
-            request.ReorderLevel,
-            request.Discontinued,
-            createdAt);
+        return new ProductData
+        {
+            ProductName = request.ProductName,
+            SupplierId = request.SupplierId,
+            CategoryId = request.CategoryId,
+            QuantityPerUnit = QuantityPerUnitOrDefault(request.QuantityPerUnit),
+            UnitPrice = request.UnitPrice,
+            UnitsInStock = request.UnitsInStock,
+            UnitsOnOrder = request.UnitsOnOrder,
+            ReorderLevel = request.ReorderLevel,
+            Discontinued = request.Discontinued
+        };
     }
 
     public static string QuantityPerUnitOrDefault(string? quantityPerUnit) =>

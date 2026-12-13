@@ -55,6 +55,27 @@ describe("listado de productos", () => {
     expect(await screen.findByText(/203\.000 registros — página 1 de 20\.300/)).toBeInTheDocument();
   });
 
+  it("resume activos y descontinuados con los totales de la API y el stock bajo solo de lo visible", async () => {
+    server.use(
+      http.get(api("/Products"), () =>
+        HttpResponse.json(
+          page([product({ unitsInStock: 3 })], {
+            totalCount: 103048,
+            totalPages: 10305,
+            activeCount: 97000,
+            discontinuedCount: 6048
+          })
+        )
+      )
+    );
+    openList("Reader");
+    const summary = await screen.findByRole("list", { name: "Resumen" });
+    await waitFor(() => expect(summary).toHaveTextContent("Total productos103.048Según los filtros"));
+    expect(summary).toHaveTextContent("Activos97.000Según los filtros");
+    expect(summary).toHaveTextContent("Descontinuados6.048Según los filtros");
+    expect(summary).toHaveTextContent("Stock bajo1Solo esta página");
+  });
+
   it("pide la primera página ordenada por nombre y avanza de página", async () => {
     const requests = trackListRequests((params) =>
       page([product({ productName: `Producto de la página ${params.get("page")}` })], {

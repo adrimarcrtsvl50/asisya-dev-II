@@ -74,4 +74,9 @@ public sealed class PagedResultDto<T>
     public int TotalCount { get; init; }
 
     public int TotalPages => PageSize <= 0 ? 0 : (int)Math.Ceiling(TotalCount / (double)PageSize);
+
+    /// <summary>Registros descontinuados entre todos los que cumplen los filtros, no solo los de esta página.</summary>
+    public int? DiscontinuedCount { get; init; }
+
+    public int? ActiveCount => DiscontinuedCount is { } discontinued ? TotalCount - discontinued : null;
 }

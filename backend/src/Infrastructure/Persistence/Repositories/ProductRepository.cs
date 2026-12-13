@@ -28,7 +28,7 @@ public sealed class ProductRepository(AsisyaDbContext db) : IProductRepository
         Version = product.Version
     };
 
-    public async Task<(IReadOnlyList<ProductReadModel> Items, int TotalCount)> SearchAsync(
+    public async Task<(IReadOnlyList<ProductReadModel> Items, int TotalCount, int DiscontinuedCount)> SearchAsync(
         ProductQuery query,
         CancellationToken cancellationToken)
     {
@@ -36,13 +36,19 @@ public sealed class ProductRepository(AsisyaDbContext db) : IProductRepository
 
         var filtered = Filter(db.Products.AsNoTracking(), query);
         var total = await filtered.CountAsync(cancellationToken);
+        var discontinuedCount = query.Discontinued switch
+        {
+            true => total,
+            false => 0,
+            null => await filtered.CountAsync(product => product.Discontinued, cancellationToken)
+        };
         var items = await ApplySort(filtered, query)
             .Skip(checked((int)query.Offset))
             .Take(query.PageSize)
             .Select(ToReadModel)
             .ToListAsync(cancellationToken);
 
-        return (items, total);
+        return (items, total, discontinuedCount);
     }
 
     public Task<ProductReadModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>

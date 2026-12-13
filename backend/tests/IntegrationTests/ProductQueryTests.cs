@@ -31,6 +31,8 @@ public sealed class ProductQueryTests(StackFixture stack) : IntegrationTest(stac
         page.PageSize.Should().Be(50);
         page.TotalCount.Should().Be(Total);
         page.TotalPages.Should().Be(24);
+        page.DiscontinuedCount.Should().Be(71, "cuenta todos los productos filtrados, no solo los de la página");
+        page.ActiveCount.Should().Be(Total - 71);
     }
 
     [Fact]
@@ -112,6 +114,8 @@ public sealed class ProductQueryTests(StackFixture stack) : IntegrationTest(stac
 
         discontinued.TotalCount.Should().Be(71, "uno de cada 17 productos generados está descontinuado");
         discontinued.Items.Should().OnlyContain(item => item.Discontinued);
+        discontinued.DiscontinuedCount.Should().Be(71);
+        combined.DiscontinuedCount.Should().Be(0);
         priced.Items.Should().NotBeEmpty().And.OnlyContain(item => item.UnitPrice >= 1000 && item.UnitPrice <= 5000);
         stocked.Items.Should().NotBeEmpty().And.OnlyContain(item => item.UnitsInStock >= 100 && item.UnitsInStock <= 150);
         combined.Items.Should().NotBeEmpty().And.OnlyContain(item =>

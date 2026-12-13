@@ -39,119 +39,82 @@ public sealed class Product
     public DateTime CreatedAt { get; private set; }
 
     /// <summary>Versión de la fila (columna de sistema <c>xmin</c>). Cambia con cada escritura.</summary>
-    public uint Version { get; private set; }
+    public uint Version { get; }
 
     public ICollection<OrderDetail> OrderDetails { get; } = new List<OrderDetail>();
 
-    public static Product Create(
-        Guid id,
-        string productName,
-        Guid supplierId,
-        Guid categoryId,
-        string quantityPerUnit,
-        decimal unitPrice,
-        int unitsInStock,
-        int unitsOnOrder,
-        int reorderLevel,
-        bool discontinued,
-        DateTime createdAt)
+    public static Product Create(Guid id, ProductData data, DateTime createdAt)
     {
         if (id == Guid.Empty)
         {
             throw new DomainException("El identificador del producto es obligatorio.");
         }
 
-        Validate(productName, supplierId, categoryId, quantityPerUnit, unitPrice, unitsInStock, unitsOnOrder, reorderLevel);
-
-        return new Product
-        {
-            Id = id,
-            ProductName = productName.Trim(),
-            SupplierId = supplierId,
-            CategoryId = categoryId,
-            QuantityPerUnit = quantityPerUnit.Trim(),
-            UnitPrice = RoundPrice(unitPrice),
-            UnitsInStock = unitsInStock,
-            UnitsOnOrder = unitsOnOrder,
-            ReorderLevel = reorderLevel,
-            Discontinued = discontinued,
-            CreatedAt = createdAt
-        };
+        var product = new Product { Id = id, CreatedAt = createdAt };
+        product.Update(data);
+        return product;
     }
 
-    public void Update(
-        string productName,
-        Guid supplierId,
-        Guid categoryId,
-        string quantityPerUnit,
-        decimal unitPrice,
-        int unitsInStock,
-        int unitsOnOrder,
-        int reorderLevel,
-        bool discontinued)
+    public void Update(ProductData data)
     {
-        Validate(productName, supplierId, categoryId, quantityPerUnit, unitPrice, unitsInStock, unitsOnOrder, reorderLevel);
+        Validate(data);
 
-        ProductName = productName.Trim();
-        SupplierId = supplierId;
-        CategoryId = categoryId;
-        QuantityPerUnit = quantityPerUnit.Trim();
-        UnitPrice = RoundPrice(unitPrice);
-        UnitsInStock = unitsInStock;
-        UnitsOnOrder = unitsOnOrder;
-        ReorderLevel = reorderLevel;
-        Discontinued = discontinued;
+        ProductName = data.ProductName.Trim();
+        SupplierId = data.SupplierId;
+        CategoryId = data.CategoryId;
+        QuantityPerUnit = data.QuantityPerUnit.Trim();
+        UnitPrice = decimal.Round(data.UnitPrice, 2, MidpointRounding.AwayFromZero);
+        UnitsInStock = data.UnitsInStock;
+        UnitsOnOrder = data.UnitsOnOrder;
+        ReorderLevel = data.ReorderLevel;
+        Discontinued = data.Discontinued;
     }
 
-    private static decimal RoundPrice(decimal unitPrice) =>
-        decimal.Round(unitPrice, 2, MidpointRounding.AwayFromZero);
-
-    private static void Validate(
-        string productName,
-        Guid supplierId,
-        Guid categoryId,
-        string quantityPerUnit,
-        decimal unitPrice,
-        int unitsInStock,
-        int unitsOnOrder,
-        int reorderLevel)
+    private static void Validate(ProductData data)
     {
-        if (string.IsNullOrWhiteSpace(productName))
+        ArgumentNullException.ThrowIfNull(data);
+
+        if (string.IsNullOrWhiteSpace(data.ProductName))
         {
             throw new DomainException("El nombre del producto es obligatorio.");
         }
 
-        if (productName.Trim().Length > ProductNameMaxLength)
+        if (data.ProductName.Trim().Length > ProductNameMaxLength)
         {
             throw new DomainException($"El nombre del producto admite hasta {ProductNameMaxLength} caracteres.");
         }
 
-        if (supplierId == Guid.Empty)
+        if (data.SupplierId == Guid.Empty)
         {
             throw new DomainException("El proveedor es obligatorio.");
         }
 
-        if (categoryId == Guid.Empty)
+        if (data.CategoryId == Guid.Empty)
         {
             throw new DomainException("La categoría es obligatoria.");
         }
 
-        if (string.IsNullOrWhiteSpace(quantityPerUnit))
+        if (string.IsNullOrWhiteSpace(data.QuantityPerUnit))
         {
             throw new DomainException("La cantidad por unidad es obligatoria.");
         }
 
-        if (quantityPerUnit.Trim().Length > QuantityPerUnitMaxLength)
+        if (data.QuantityPerUnit.Trim().Length > QuantityPerUnitMaxLength)
         {
             throw new DomainException($"La cantidad por unidad admite hasta {QuantityPerUnitMaxLength} caracteres.");
         }
 
-        if (unitPrice < 0)
+        if (data.QuantityPerUnit.TrimStart().StartsWith('-'))
+        {
+            throw new DomainException("La cantidad por unidad no puede ser negativa.");
+        }
+
+        if (data.UnitPrice < 0)
         {
             throw new DomainException("El precio no puede ser negativo.");
         }
 
-        if (unitsInStock < 0 || unitsOnOrder < 0 || reorderLevel < 0)
+        if (data.UnitsInStock < 0 || data.UnitsOnOrder < 0 || data.ReorderLevel < 0)
         {
             throw new DomainException("El stock, los pedidos y el punto de reorden no pueden ser negativos.");
         }

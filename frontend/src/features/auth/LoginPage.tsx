@@ -44,6 +44,18 @@ export function LoginPage() {
   return (
     <section className="login">
       <div className="login-panel">
+        <svg className="login-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <path
+            d="M24 28h7.5a7 7 0 0 0 13.8-2 9 9 0 0 0-17.3-3.2A7.5 7.5 0 0 0 24 28z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          />
+          <rect x="10" y="34" width="44" height="8" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+          <rect x="10" y="46" width="44" height="8" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+          <circle cx="18" cy="38" r="1.4" fill="currentColor" />
+          <circle cx="18" cy="50" r="1.4" fill="currentColor" />
+        </svg>
         <p className="brand-kicker">Asisya</p>
         <h2>Entra al catálogo.</h2>
         <p>Gestiona el inventario de SERVIDORES y CLOUD.</p>

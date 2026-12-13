@@ -25,9 +25,20 @@ internal static class TestData
     public static Supplier Supplier(string name = "Andes Rack") =>
         Asisya.Domain.Entities.Supplier.Create(Guid.NewGuid(), name, "Laura Méndez", "Bogotá", "Colombia");
 
+    public static ProductData Data(Guid? categoryId = null, Guid? supplierId = null, string name = "ProLiant DL380") => new()
+    {
+        ProductName = name,
+        SupplierId = supplierId ?? Guid.NewGuid(),
+        CategoryId = categoryId ?? Guid.NewGuid(),
+        QuantityPerUnit = "1U rack",
+        UnitPrice = 3450m,
+        UnitsInStock = 25,
+        UnitsOnOrder = 2,
+        ReorderLevel = 5
+    };
+
     public static Product Product(Guid? categoryId = null, Guid? supplierId = null, string name = "ProLiant DL380") =>
-        Asisya.Domain.Entities.Product.Create(
-            Guid.NewGuid(), name, supplierId ?? Guid.NewGuid(), categoryId ?? Guid.NewGuid(), "1U rack", 3450m, 25, 2, 5, false, Now);
+        Asisya.Domain.Entities.Product.Create(Guid.NewGuid(), Data(categoryId, supplierId, name), Now);
 
     public static UserAccount User(string username = "admin", string role = Roles.Admin) =>
         UserAccount.Create(Guid.NewGuid(), username, "hash", role, Now);

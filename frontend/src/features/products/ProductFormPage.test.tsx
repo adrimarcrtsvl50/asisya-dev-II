@@ -62,6 +62,15 @@ describe("formulario de alta", () => {
     expect(posted).toBe(false);
   });
 
+  it("rechaza una cantidad por unidad negativa", async () => {
+    const { user } = openNew();
+    await fillValidProduct(user);
+    await user.clear(screen.getByLabelText("Cantidad por unidad"));
+    await user.type(screen.getByLabelText("Cantidad por unidad"), "-1102 unidad");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("La cantidad por unidad no puede ser negativa.")).toBeInTheDocument();
+  });
+
   it("rechaza un precio negativo", async () => {
     const { user } = openNew();
     await fillValidProduct(user);

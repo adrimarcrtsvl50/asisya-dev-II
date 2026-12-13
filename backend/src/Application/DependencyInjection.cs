@@ -19,6 +19,8 @@ public static class DependencyInjection
         services.AddScoped<AuthService>();
         services.AddScoped<CategoryPictureReader>();
         services.AddScoped<CategoryService>();
+        services.AddScoped<ProductReferences>();
+        services.AddScoped<ProductValidators>();
         services.AddScoped<ProductService>();
         services.AddScoped<SupplierService>();
         services.AddScoped<BulkProductService>();

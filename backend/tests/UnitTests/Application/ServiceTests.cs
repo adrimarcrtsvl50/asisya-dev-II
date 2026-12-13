@@ -179,9 +179,10 @@ public sealed class ProductServiceTests
     }
 
     private ProductService Service => new(
-        _products.Object, _categories.Object, _suppliers.Object, _unitOfWork.Object, _cache,
+        _products.Object, new ProductReferences(_categories.Object, _suppliers.Object), _unitOfWork.Object, _cache,
         new CategoryPictureReader(_categories.Object, _cache),
-        new ProductQueryValidator(), new CreateProductRequestValidator(), new UpdateProductRequestValidator(), _clock);
+        new ProductValidators(new ProductQueryValidator(), new CreateProductRequestValidator(), new UpdateProductRequestValidator()),
+        _clock);
 
     private Product Track(bool reload = false)
     {
@@ -206,13 +207,15 @@ public sealed class ProductServiceTests
     {
         var model = TestData.ReadModel();
         _products.Setup(repository => repository.SearchAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((new List<ProductReadModel> { model }, 31));
+            .ReturnsAsync((new List<ProductReadModel> { model }, 31, 3));
         var page = await Service.SearchAsync(new ProductQuery { Page = 2, PageSize = 10 }, CancellationToken.None);
         page.Items.Should().ContainSingle().Which.ProductId.Should().Be(model.Id);
         page.Page.Should().Be(2);
         page.PageSize.Should().Be(10);
         page.TotalCount.Should().Be(31);
         page.TotalPages.Should().Be(4);
+        page.DiscontinuedCount.Should().Be(3);
+        page.ActiveCount.Should().Be(28);
         _cache.Requests.Should().ContainSingle().Which.Should().StartWith($"{CacheRegions.Products}:list:");
     }
 
@@ -220,7 +223,7 @@ public sealed class ProductServiceTests
     public async Task Search_with_free_text_skips_the_cache()
     {
         _products.Setup(repository => repository.SearchAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((new List<ProductReadModel>(), 0));
+            .ReturnsAsync((new List<ProductReadModel>(), 0, 0));
         await Service.SearchAsync(new ProductQuery { Search = "  atlas " }, CancellationToken.None);
         _cache.Requests.Should().BeEmpty();
         _products.Verify(repository => repository.SearchAsync(It.Is<ProductQuery>(query => query.Search == "atlas"), It.IsAny<CancellationToken>()));
@@ -374,6 +377,8 @@ public sealed class ApplicationRegistrationTests
             typeof(IValidator<ProductQuery>),
             typeof(IValidator<CreateProductsBatchRequestDto>),
             typeof(ProductService),
+            typeof(ProductReferences),
+            typeof(ProductValidators),
             typeof(BulkProductService),
             typeof(TimeProvider)
         ];

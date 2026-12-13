@@ -18,6 +18,12 @@ public sealed class BulkLoadTests(StackFixture stack) : IntegrationTest(stack)
     private static readonly TimeSpan Lease = TimeSpan.FromSeconds(30);
     private static readonly string[] OnlyNetworks = ["redes"];
 
+    private static Product NewProduct(string name, Guid supplierId, Guid categoryId) =>
+        Product.Create(
+            Guid.NewGuid(),
+            new ProductData { ProductName = name, SupplierId = supplierId, CategoryId = categoryId, QuantityPerUnit = "1U", UnitPrice = 10, UnitsInStock = 1 },
+            DateTime.UtcNow);
+
     [Fact]
     public async Task Generation_requires_the_categories_to_be_created_through_the_api_first()
     {
@@ -139,7 +145,7 @@ public sealed class BulkLoadTests(StackFixture stack) : IntegrationTest(stack)
         {
             for (var index = 0; index < rows; index++)
             {
-                yield return Product.Create(Guid.NewGuid(), $"Producto {index}", supplierId, servers.Id, "1U", 10, 1, 0, 0, false, DateTime.UtcNow);
+                yield return NewProduct($"Producto {index}", supplierId, servers.Id);
             }
 
             throw new InvalidOperationException("fallo a mitad de la carga");
@@ -159,8 +165,8 @@ public sealed class BulkLoadTests(StackFixture stack) : IntegrationTest(stack)
         var writer = Api.Services.GetRequiredService<IProductBulkWriter>();
         Product[] products =
         [
-            Product.Create(Guid.NewGuid(), "Válido", supplierId, servers.Id, "1U", 10, 1, 0, 0, false, DateTime.UtcNow),
-            Product.Create(Guid.NewGuid(), "Sin categoría real", supplierId, Guid.NewGuid(), "1U", 10, 1, 0, 0, false, DateTime.UtcNow)
+            NewProduct("Válido", supplierId, servers.Id),
+            NewProduct("Sin categoría real", supplierId, Guid.NewGuid())
         ];
 
         var act = () => writer.WriteAsync(products, CancellationToken.None);

@@ -95,6 +95,8 @@ public sealed class ValidatorTests
         Errors(Creates, TestData.CreateRequest()).Should().BeEmpty();
         Errors(Updates, TestData.UpdateRequest()).Should().BeEmpty();
         Errors(Updates, TestData.UpdateRequest() with { ProductName = "" }).Should().Contain("El nombre es obligatorio.");
+        Errors(Creates, TestData.CreateRequest() with { QuantityPerUnit = "-1102 unidad" })
+            .Should().Contain("La cantidad por unidad no puede ser negativa.");
         Errors(Creates, TestData.CreateRequest() with { ProductName = new string('n', 201), UnitPrice = 99_999_999_999_999m })
             .Should().BeEquivalentTo("El nombre admite hasta 200 caracteres.", "El precio supera el máximo permitido.");
     }

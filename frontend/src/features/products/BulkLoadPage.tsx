@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../auth/authContext";
 import type { BulkJob, BulkMode, BulkResult } from "../../services/types";
+import { Breadcrumb } from "../../shared/Breadcrumb";
 import { isCancelled, problemMessage } from "../../shared/format";
 import { DEFAULT_CATEGORIES, productService } from "./productService";
 
@@ -90,14 +91,17 @@ export function BulkLoadPage() {
 
   return (
     <section className="center-sheet">
-      <p className="eyebrow">Inventario</p>
+      <Breadcrumb items={[{ label: "Inventario" }, { label: "Carga masiva" }]} />
       <h2>Carga masiva</h2>
       <p className="lead">Genera productos de ejemplo y repártelos entre SERVIDORES y CLOUD.</p>
       <div className="card stack bulk-card">
         {can("catalog.write") ? (
-          <button type="button" className="ghost" onClick={() => void ensureCategories()}>
-            Crear SERVIDORES y CLOUD
-          </button>
+          <div className="bulk-setup">
+            <p>Los productos se reparten entre las categorías SERVIDORES y CLOUD. Créalas si aún no existen.</p>
+            <button type="button" className="ghost" onClick={() => void ensureCategories()}>
+              Crear SERVIDORES y CLOUD
+            </button>
+          </div>
         ) : null}
         {note ? <output className="ok">{note}</output> : null}
         <label>

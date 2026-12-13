@@ -12,10 +12,20 @@ public sealed class ProductTests
     private static readonly Guid Supplier = Guid.NewGuid();
     private static readonly Guid CategoryId = Guid.NewGuid();
 
+    private static readonly ProductData Valid = TestData.Data(CategoryId, Supplier, "Servidor") with
+    {
+        QuantityPerUnit = "1U",
+        UnitPrice = 1,
+        UnitsInStock = 1,
+        UnitsOnOrder = 1,
+        ReorderLevel = 1
+    };
+
     [Fact]
     public void Create_trims_texts_and_rounds_the_price_to_two_decimals()
     {
-        var product = Product.Create(Guid.NewGuid(), "  Servidor  ", Supplier, CategoryId, " 1U ", 10.005m, 3, 1, 2, true, TestData.Now);
+        var data = Valid with { ProductName = "  Servidor  ", QuantityPerUnit = " 1U ", UnitPrice = 10.005m, UnitsInStock = 3, ReorderLevel = 2, Discontinued = true };
+        var product = Product.Create(Guid.NewGuid(), data, TestData.Now);
         product.ProductName.Should().Be("Servidor");
         product.QuantityPerUnit.Should().Be("1U");
         product.UnitPrice.Should().Be(10.01m);
@@ -26,13 +36,15 @@ public sealed class ProductTests
     [Theory]
     [InlineData("", "1U", 1, 1, 1, 1, "El nombre del producto es obligatorio.")]
     [InlineData("Servidor", " ", 1, 1, 1, 1, "La cantidad por unidad es obligatoria.")]
+    [InlineData("Servidor", "-1102 unidad", 1, 1, 1, 1, "La cantidad por unidad no puede ser negativa.")]
     [InlineData("Servidor", "1U", -1, 1, 1, 1, "El precio no puede ser negativo.")]
     [InlineData("Servidor", "1U", 1, -1, 1, 1, "El stock, los pedidos y el punto de reorden no pueden ser negativos.")]
     [InlineData("Servidor", "1U", 1, 1, -1, 1, "El stock, los pedidos y el punto de reorden no pueden ser negativos.")]
     [InlineData("Servidor", "1U", 1, 1, 1, -1, "El stock, los pedidos y el punto de reorden no pueden ser negativos.")]
     public void Create_rejects_invalid_values(string name, string quantity, int price, int stock, int onOrder, int reorder, string expected)
     {
-        var act = () => Product.Create(Guid.NewGuid(), name, Supplier, CategoryId, quantity, price, stock, onOrder, reorder, false, TestData.Now);
+        var data = Valid with { ProductName = name, QuantityPerUnit = quantity, UnitPrice = price, UnitsInStock = stock, UnitsOnOrder = onOrder, ReorderLevel = reorder };
+        var act = () => Product.Create(Guid.NewGuid(), data, TestData.Now);
         act.Should().Throw<DomainException>().WithMessage(expected);
     }
 
@@ -40,7 +52,7 @@ public sealed class ProductTests
     public void Create_rejects_missing_identifiers_and_too_long_texts()
     {
         var create = (Guid id, Guid supplier, Guid category, string name, string quantity) =>
-            Product.Create(id, name, supplier, category, quantity, 1, 1, 1, 1, false, TestData.Now);
+            Product.Create(id, Valid with { SupplierId = supplier, CategoryId = category, ProductName = name, QuantityPerUnit = quantity }, TestData.Now);
         FluentActions.Invoking(() => create(Guid.Empty, Supplier, CategoryId, "Servidor", "1U")).Should().Throw<DomainException>();
         FluentActions.Invoking(() => create(Guid.NewGuid(), Guid.Empty, CategoryId, "Servidor", "1U")).Should().Throw<DomainException>().WithMessage("El proveedor es obligatorio.");
         FluentActions.Invoking(() => create(Guid.NewGuid(), Supplier, Guid.Empty, "Servidor", "1U")).Should().Throw<DomainException>().WithMessage("La categoría es obligatoria.");
@@ -54,7 +66,18 @@ public sealed class ProductTests
         var product = TestData.Product();
         var newSupplier = Guid.NewGuid();
         var newCategory = Guid.NewGuid();
-        product.Update(" Nuevo ", newSupplier, newCategory, "2U", 99.999m, 8, 3, 4, true);
+        product.Update(new ProductData
+        {
+            ProductName = " Nuevo ",
+            SupplierId = newSupplier,
+            CategoryId = newCategory,
+            QuantityPerUnit = "2U",
+            UnitPrice = 99.999m,
+            UnitsInStock = 8,
+            UnitsOnOrder = 3,
+            ReorderLevel = 4,
+            Discontinued = true
+        });
         product.ProductName.Should().Be("Nuevo");
         product.SupplierId.Should().Be(newSupplier);
         product.CategoryId.Should().Be(newCategory);
@@ -70,7 +93,7 @@ public sealed class ProductTests
     public void Update_keeps_the_previous_state_when_the_new_values_are_invalid()
     {
         var product = TestData.Product();
-        var act = () => product.Update("Nuevo", Supplier, CategoryId, "1U", -5, 1, 1, 1, false);
+        var act = () => product.Update(Valid with { ProductName = "Nuevo", UnitPrice = -5 });
         act.Should().Throw<DomainException>();
         product.ProductName.Should().Be("ProLiant DL380");
         product.UnitPrice.Should().Be(3450m);

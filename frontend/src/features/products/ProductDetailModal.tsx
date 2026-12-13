@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import type { ProductDetail } from "../../services/types";
-import { isCancelled, money, problemMessage } from "../../shared/format";
+import { isCancelled, problemMessage } from "../../shared/format";
+import { useModalDialog } from "../../shared/useModalDialog";
 import { productService } from "./productService";
+import { ProductSheet } from "./ProductSheet";
 
 export function ProductDetailModal({ productId, onClose }: Readonly<{ productId: string; onClose: () => void }>) {
+  const dialogRef = useModalDialog(onClose);
   const [product, setProduct] = useState<ProductDetail | null>(null);
   const [error, setError] = useState("");
 
@@ -27,49 +30,20 @@ export function ProductDetailModal({ productId, onClose }: Readonly<{ productId:
   }, [productId]);
 
   return (
-    <div className="modal-backdrop">
-      <button type="button" className="backdrop-dismiss" aria-label="Cerrar" tabIndex={-1} onClick={onClose} />
-      <dialog open className="modal card" aria-labelledby="product-detail-title">
-        <div className="page-head">
-          <p className="eyebrow">{product?.categoryName ?? "Detalle"}</p>
-          <button type="button" className="ghost" onClick={onClose}>
-            Cerrar
-          </button>
-        </div>
-        {error ? (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {!product && !error ? <output>Cargando ficha...</output> : null}
-        {product ? (
-          <div className="detail">
-            {product.categoryPicture ? (
-              <img src={product.categoryPicture} alt={`Foto de la categoría ${product.categoryName}`} />
-            ) : null}
-            <div>
-              <h2 id="product-detail-title">{product.productName}</h2>
-              <p>
-                {product.quantityPerUnit} · {product.supplierName}
-              </p>
-              <dl>
-                <div>
-                  <dt>Precio</dt>
-                  <dd>{money(product.unitPrice)}</dd>
-                </div>
-                <div>
-                  <dt>Stock</dt>
-                  <dd>{product.unitsInStock}</dd>
-                </div>
-                <div>
-                  <dt>Estado</dt>
-                  <dd>{product.discontinued ? "Descontinuado" : "Activo"}</dd>
-                </div>
-              </dl>
-            </div>
-          </div>
-        ) : null}
-      </dialog>
-    </div>
+    <dialog ref={dialogRef} className="modal card product-modal" aria-labelledby="product-detail-title">
+      <div className="modal-bar">
+        <span className="badge badge-category">{product?.categoryName ?? "Detalle"}</span>
+        <button type="button" className="ghost" onClick={onClose}>
+          Cerrar
+        </button>
+      </div>
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {!product && !error ? <output>Cargando ficha...</output> : null}
+      {product ? <ProductSheet product={product} titleId="product-detail-title" /> : null}
+    </dialog>
   );
 }

@@ -49,18 +49,20 @@ public static class RandomProductFactory
             ? (decimal)(15 + (Random.Shared.NextDouble() * 480))
             : (decimal)(800 + (Random.Shared.NextDouble() * 12_000));
 
-        return Product.Create(
-            Guid.NewGuid(),
-            $"{model} {region}-{sequence + 1}",
-            supplierId,
-            category.Id,
-            isCloud ? "1 instancia / hora" : "1U rack",
-            price,
-            Random.Shared.Next(0, 250),
-            sequence % 5,
-            10,
-            sequence % 17 == 0,
-            createdAt.AddTicks(sequence * TicksPerMicrosecond));
+        var data = new ProductData
+        {
+            ProductName = $"{model} {region}-{sequence + 1}",
+            SupplierId = supplierId,
+            CategoryId = category.Id,
+            QuantityPerUnit = isCloud ? "1 instancia / hora" : "1U rack",
+            UnitPrice = price,
+            UnitsInStock = Random.Shared.Next(0, 250),
+            UnitsOnOrder = sequence % 5,
+            ReorderLevel = 10,
+            Discontinued = sequence % 17 == 0
+        };
+
+        return Product.Create(Guid.NewGuid(), data, createdAt.AddTicks(sequence * TicksPerMicrosecond));
     }
 
     private static IEnumerable<Product> Iterate(

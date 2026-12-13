@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { z } from "zod";
 import type { Category, Supplier } from "../../services/types";
+import { Breadcrumb } from "../../shared/Breadcrumb";
 import { isCancelled, problemMessage, statusOf } from "../../shared/format";
 import { productService } from "./productService";
 
@@ -20,7 +21,8 @@ const schema = z.object({
     .string()
     .trim()
     .min(1, "Indica la cantidad por unidad.")
-    .max(100, "La cantidad por unidad admite hasta 100 caracteres."),
+    .max(100, "La cantidad por unidad admite hasta 100 caracteres.")
+    .refine((value) => !value.startsWith("-"), "La cantidad por unidad no puede ser negativa."),
   unitPrice: z.number("El precio es obligatorio.").min(0, "El precio no puede ser negativo."),
   unitsInStock: z
     .number("El stock es obligatorio.")
@@ -53,11 +55,13 @@ const emptyValues: FormValues = {
 
 function Field({ label, message, children }: Readonly<{ label: string; message?: string; children: ReactNode }>) {
   return (
-    <label>
-      <span>{label}</span>
-      {children}
+    <div>
+      <label>
+        <span>{label}</span>
+        {children}
+      </label>
       {message ? <small role="alert">{message}</small> : null}
-    </label>
+    </div>
   );
 }
 
@@ -99,7 +103,7 @@ function ProductForm({ productId }: Readonly<{ productId?: string }>) {
     handleSubmit,
     reset,
     formState: { errors, isSubmitting }
-  } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: emptyValues });
+  } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: emptyValues, mode: "onChange" });
   const report = (reason: unknown) => {
     if (!isCancelled(reason)) setError(problemMessage(reason));
   };
@@ -163,9 +167,16 @@ function ProductForm({ productId }: Readonly<{ productId?: string }>) {
 
   return (
     <section className="center-sheet">
-      <p className="eyebrow">{editing ? "Edición" : "Alta"}</p>
+      <Breadcrumb
+        items={[
+          { label: "Inventario" },
+          { label: "Productos", to: "/productos" },
+          { label: editing ? "Editar producto" : "Nuevo producto" }
+        ]}
+      />
       <h2>{editing ? "Editar producto" : "Nuevo producto"}</h2>
       <form className="card form-grid" onSubmit={handleSubmit(onSubmit)} noValidate>
+        <h3 className="form-section">Información general</h3>
         <Field label="Nombre" message={errors.productName?.message}>
           <input {...register("productName")} />
         </Field>
@@ -182,17 +193,20 @@ function ProductForm({ productId }: Readonly<{ productId?: string }>) {
             <Choices items={suppliers} label={(supplier) => supplier.companyName} />
           </select>
         </Field>
+        <h3 className="form-section">Inventario y precios</h3>
         <Field label="Precio" message={errors.unitPrice?.message}>
-          <input type="number" step="0.01" {...register("unitPrice", { valueAsNumber: true })} />
+          <span className="money-field">
+            <input type="number" step="0.01" {...register("unitPrice", { valueAsNumber: true })} />
+          </span>
         </Field>
         <Field label="Stock" message={errors.unitsInStock?.message}>
-          <input type="number" {...register("unitsInStock", { valueAsNumber: true })} />
+          <input type="number" step={1} {...register("unitsInStock", { valueAsNumber: true })} />
         </Field>
         <Field label="Unidades pedidas" message={errors.unitsOnOrder?.message}>
-          <input type="number" {...register("unitsOnOrder", { valueAsNumber: true })} />
+          <input type="number" step={1} {...register("unitsOnOrder", { valueAsNumber: true })} />
         </Field>
         <Field label="Punto de reorden" message={errors.reorderLevel?.message}>
-          <input type="number" {...register("reorderLevel", { valueAsNumber: true })} />
+          <input type="number" step={1} {...register("reorderLevel", { valueAsNumber: true })} />
         </Field>
         <label className="check">
           <input type="checkbox" {...register("discontinued")} />

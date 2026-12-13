@@ -2,10 +2,12 @@ import { useEffect, useState, type SubmitEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../auth/authContext";
 import type { Category, ProductPage } from "../../services/types";
+import { Breadcrumb } from "../../shared/Breadcrumb";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { count, isCancelled, money, problemMessage } from "../../shared/format";
 import { ProductDetailModal } from "./ProductDetailModal";
 import { isSearchable, productService, type ProductFilters } from "./productService";
+import { StatusBadge } from "./ProductSheet";
 
 const initialFilters: ProductFilters = { page: 1, pageSize: 10, search: "", categoryId: "", discontinued: "" };
 
@@ -97,12 +99,30 @@ export function ProductListPage() {
   }
 
   const totalPages = Math.max(page?.totalPages ?? 1, 1);
+  const items = page?.items ?? [];
+  const onPage = (matches: (product: (typeof items)[number]) => boolean) => items.filter(matches).length;
+  const visibleRows = "Solo esta página";
+  // Activos y descontinuados salen de los totales de la API; sin ellos se cuenta solo lo visible y se avisa.
+  const status = (total: number | null | undefined, matches: (product: (typeof items)[number]) => boolean) =>
+    typeof total === "number"
+      ? { value: count(total), scope: "Según los filtros" }
+      : { value: page ? count(onPage(matches)) : "—", scope: visibleRows };
+  const summary = [
+    { label: "Total productos", value: page ? count(page.totalCount) : "—", scope: "Según los filtros" },
+    { label: "Activos", ...status(page?.activeCount, (product) => !product.discontinued) },
+    { label: "Descontinuados", ...status(page?.discontinuedCount, (product) => product.discontinued) },
+    {
+      label: "Stock bajo",
+      value: page ? count(onPage((product) => product.unitsInStock <= product.reorderLevel)) : "—",
+      scope: visibleRows
+    }
+  ];
 
   return (
     <section>
       <div className="page-head">
         <div>
-          <p className="eyebrow">Inventario</p>
+          <Breadcrumb items={[{ label: "Inventario" }, { label: "Productos" }]} />
           <h2>Productos</h2>
         </div>
         <div className="row-actions">
@@ -118,6 +138,15 @@ export function ProductListPage() {
           ) : null}
         </div>
       </div>
+      <ul className="kpis" aria-label="Resumen">
+        {summary.map((kpi) => (
+          <li key={kpi.label} className="kpi">
+            <span>{kpi.label}</span>
+            <strong>{kpi.value}</strong>
+            <small>{kpi.scope}</small>
+          </li>
+        ))}
+      </ul>
       {showDenied ? <output className="notice">Tu rol no permite esa acción.</output> : null}
       <form className="filters" onSubmit={onSearch} role="search">
         <input
@@ -171,24 +200,32 @@ export function ProductListPage() {
             {page?.items.map((product) => (
               <tr key={product.productId}>
                 <td>
-                  <Link to={`/productos/${product.productId}`}>{product.productName}</Link>
-                  <small>{product.quantityPerUnit}</small>
+                  <Link to={`/productos/${product.productId}`} title={product.productName}>
+                    {product.productName}
+                  </Link>
+                  <small title={product.quantityPerUnit}>{product.quantityPerUnit}</small>
                 </td>
-                <td>{product.categoryName}</td>
-                <td>{product.supplierName}</td>
+                <td>
+                  <span className="badge badge-category">{product.categoryName}</span>
+                </td>
+                <td title={product.supplierName}>{product.supplierName}</td>
                 <td>{money(product.unitPrice)}</td>
                 <td>{product.unitsInStock}</td>
-                <td>{product.discontinued ? "Descontinuado" : "Activo"}</td>
+                <td>
+                  <StatusBadge discontinued={product.discontinued} />
+                </td>
                 <td className="row-actions">
-                  <button type="button" className="linkish" onClick={() => setDetailId(product.productId)}>
+                  <button type="button" className="linkish action" onClick={() => setDetailId(product.productId)}>
                     Ver
                   </button>
                   {canWrite ? (
                     <>
-                      <Link to={`/productos/${product.productId}/editar`}>Editar</Link>
+                      <Link className="action" to={`/productos/${product.productId}/editar`}>
+                        Editar
+                      </Link>
                       <button
                         type="button"
-                        className="linkish"
+                        className="linkish action danger"
                         onClick={() => setPendingDelete({ id: product.productId, name: product.productName })}
                       >
                         Eliminar

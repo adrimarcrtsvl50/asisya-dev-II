@@ -3,20 +3,16 @@ using Asisya.Application.Abstractions.Persistence;
 using Asisya.Application.Common;
 using Asisya.Application.Dtos;
 using Asisya.Application.Mapping;
-using FluentValidation;
 
 namespace Asisya.Application.Services;
 
 public sealed class ProductService(
     IProductRepository products,
-    ICategoryRepository categories,
-    ISupplierRepository suppliers,
+    ProductReferences references,
     IUnitOfWork unitOfWork,
     ICatalogCache cache,
     CategoryPictureReader pictures,
-    IValidator<ProductQuery> queryValidator,
-    IValidator<CreateProductRequestDto> createValidator,
-    IValidator<UpdateProductRequestDto> updateValidator,
+    ProductValidators validators,
     TimeProvider clock)
 {
     private static readonly TimeSpan ListTtl = TimeSpan.FromSeconds(60);
@@ -26,7 +22,7 @@ public sealed class ProductService(
     {
         ArgumentNullException.ThrowIfNull(query);
         query.Normalize();
-        await queryValidator.EnsureValidAsync(query, cancellationToken);
+        await validators.Query.EnsureValidAsync(query, cancellationToken);
 
         if (!query.IsCacheable)
         {
@@ -58,8 +54,8 @@ public sealed class ProductService(
     public async Task<ProductDetailDto> CreateAsync(CreateProductRequestDto request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await createValidator.EnsureValidAsync(request, cancellationToken);
-        await EnsureReferencesExistAsync(request, cancellationToken);
+        await validators.Create.EnsureValidAsync(request, cancellationToken);
+        await references.EnsureExistAsync(request, cancellationToken);
 
         var product = ProductMapper.ToEntity(request, Guid.NewGuid(), clock.GetStorableUtcNow());
         await products.AddAsync(product, cancellationToken);
@@ -79,7 +75,7 @@ public sealed class ProductService(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await updateValidator.EnsureValidAsync(request, cancellationToken);
+        await validators.Update.EnsureValidAsync(request, cancellationToken);
 
         var product = await products.GetTrackedByIdAsync(id, cancellationToken)
             ?? throw new NotFoundException("El producto no existe.");
@@ -89,17 +85,8 @@ public sealed class ProductService(
             throw new PreconditionFailedException("El producto cambió desde que lo consultaste. Vuelve a cargarlo e inténtalo de nuevo.");
         }
 
-        await EnsureReferencesExistAsync(request, cancellationToken);
-        product.Update(
-            request.ProductName,
-            request.SupplierId,
-            request.CategoryId,
-            ProductMapper.QuantityPerUnitOrDefault(request.QuantityPerUnit),
-            request.UnitPrice,
-            request.UnitsInStock,
-            request.UnitsOnOrder,
-            request.ReorderLevel,
-            request.Discontinued);
+        await references.EnsureExistAsync(request, cancellationToken);
+        product.Update(ProductMapper.ToData(request));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await cache.InvalidateAsync(CacheRegions.Products, cancellationToken);
@@ -118,26 +105,14 @@ public sealed class ProductService(
 
     private async Task<PagedResultDto<ProductListItemDto>> LoadPageAsync(ProductQuery query, CancellationToken cancellationToken)
     {
-        var (items, total) = await products.SearchAsync(query, cancellationToken);
+        var (items, total, discontinued) = await products.SearchAsync(query, cancellationToken);
         return new PagedResultDto<ProductListItemDto>
         {
             Items = items.Select(ProductMapper.ToListItem).ToList(),
             Page = query.Page,
             PageSize = query.PageSize,
-            TotalCount = total
+            TotalCount = total,
+            DiscontinuedCount = discontinued
         };
-    }
-
-    private async Task EnsureReferencesExistAsync(ProductWriteRequestDto request, CancellationToken cancellationToken)
-    {
-        if (!await categories.ExistsAsync(request.CategoryId, cancellationToken))
-        {
-            throw new ValidationFailedException(nameof(request.CategoryId), "La categoría no existe.");
-        }
-
-        if (!await suppliers.ExistsAsync(request.SupplierId, cancellationToken))
-        {
-            throw new ValidationFailedException(nameof(request.SupplierId), "El proveedor no existe.");
-        }
     }
 }

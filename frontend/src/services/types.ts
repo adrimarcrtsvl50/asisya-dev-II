@@ -41,7 +41,16 @@ export type ProductDetail = Product & {
   version: number;
 };
 
-export type ProductPage = { items: Product[]; page: number; pageSize: number; totalCount: number; totalPages: number };
+export type ProductPage = {
+  items: Product[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  /** Totales por estado entre todos los registros filtrados. Faltan en respuestas guardadas antes de existir. */
+  activeCount?: number | null;
+  discontinuedCount?: number | null;
+};
 
 export type ProductInput = {
   productName: string;
