@@ -7,30 +7,20 @@ import { DEFAULT_CATEGORIES, productService } from "./productService";
 
 const POLL_INTERVAL_MS = 1500;
 const MAX_PRODUCTS = 100_000;
+const descriptions: Record<string, string> = { SERVIDORES: "Infraestructura física", CLOUD: "Servicios elásticos" };
 
-const descriptions: Record<string, string> = {
-  SERVIDORES: "Infraestructura física",
-  CLOUD: "Servicios elásticos"
-};
-
-function isFinished(job: BulkJob | null): boolean {
-  return job?.status === "Completed" || job?.status === "Failed";
-}
+const isFinished = (job: BulkJob | null): boolean => job?.status === "Completed" || job?.status === "Failed";
 
 function resultMessage(result: BulkResult, job: BulkJob | null): string {
   if (!result.jobId) {
     return `Se generaron ${result.insertedCount.toLocaleString("es-CO")} productos en ${result.elapsedMilliseconds.toLocaleString("es-CO")} ms.`;
   }
-
-  if (job?.status === "Failed") {
-    return job.error ?? "No se pudo completar la carga.";
-  }
-
+  if (job?.status === "Failed") return job.error ?? "No se pudo completar la carga.";
   if (job?.status === "Completed") {
     return `Se generaron ${job.insertedCount.toLocaleString("es-CO")} productos en segundo plano.`;
   }
-
-  return `Carga en segundo plano de ${result.requestedCount.toLocaleString("es-CO")} productos: ${job?.status === "Running" ? "en curso" : "en cola"}.`;
+  const progress = job?.status === "Running" ? "en curso" : "en cola";
+  return `Carga en segundo plano de ${result.requestedCount.toLocaleString("es-CO")} productos: ${progress}.`;
 }
 
 export function BulkLoadPage() {
@@ -42,26 +32,21 @@ export function BulkLoadPage() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
-
   const jobId = result?.jobId ?? null;
   const finished = result !== null && (jobId === null || isFinished(job));
   const failed = job?.status === "Failed";
+  const validCount = Number.isInteger(count) && count >= 1 && count <= MAX_PRODUCTS;
 
   // Mientras el trabajo siga en cola o en curso, se consulta su estado cada cierto tiempo.
   useEffect(() => {
-    if (!jobId) {
-      return;
-    }
-
+    if (!jobId) return;
     const controller = new AbortController();
     const timer = window.setInterval(() => {
       productService
         .job(jobId, controller.signal)
         .then((state) => {
           setJob(state);
-          if (isFinished(state)) {
-            window.clearInterval(timer);
-          }
+          if (isFinished(state)) window.clearInterval(timer);
         })
         .catch((reason: unknown) => {
           if (!isCancelled(reason)) {
@@ -70,7 +55,6 @@ export function BulkLoadPage() {
           }
         });
     }, POLL_INTERVAL_MS);
-
     return () => {
       window.clearInterval(timer);
       controller.abort();
@@ -82,11 +66,8 @@ export function BulkLoadPage() {
     setNote("");
     try {
       const existing = new Set((await productService.categories()).map((category) => category.name.toUpperCase()));
-      for (const name of DEFAULT_CATEGORIES) {
-        if (!existing.has(name)) {
-          await productService.createCategory(name, descriptions[name] ?? name);
-        }
-      }
+      const missing = DEFAULT_CATEGORIES.filter((name) => !existing.has(name));
+      await Promise.all(missing.map((name) => productService.createCategory(name, descriptions[name] ?? name)));
       setNote("Las categorías SERVIDORES y CLOUD ya están listas.");
     } catch (reason: unknown) {
       setError(problemMessage(reason));
@@ -107,8 +88,6 @@ export function BulkLoadPage() {
     }
   }
 
-  const validCount = Number.isInteger(count) && count >= 1 && count <= MAX_PRODUCTS;
-
   return (
     <section className="center-sheet">
       <p className="eyebrow">Inventario</p>
@@ -120,11 +99,7 @@ export function BulkLoadPage() {
             Crear SERVIDORES y CLOUD
           </button>
         ) : null}
-        {note ? (
-          <p className="ok" role="status">
-            {note}
-          </p>
-        ) : null}
+        {note ? <output className="ok">{note}</output> : null}
         <label>
           <span>Cantidad</span>
           <input
@@ -153,11 +128,7 @@ export function BulkLoadPage() {
             {error}
           </p>
         ) : null}
-        {result ? (
-          <p className={failed ? "error" : "ok"} role="status">
-            {resultMessage(result, job)}
-          </p>
-        ) : null}
+        {result ? <output className={failed ? "error" : "ok"}>{resultMessage(result, job)}</output> : null}
         {finished && !failed ? (
           <Link className="button" to="/productos">
             Ver el listado

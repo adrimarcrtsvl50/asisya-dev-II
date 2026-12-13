@@ -28,9 +28,7 @@ describe("inicio de sesión", () => {
   it("obtiene el token de la API, lo guarda en localStorage y entra al listado", async () => {
     const received = loginSucceeds();
     const { user, router } = renderApp("/login");
-
     await fillAndSubmit(user, " admin ", "Admin123!");
-
     expect(await screen.findByRole("heading", { name: "Productos" })).toBeInTheDocument();
     expect(received()).toEqual({ username: "admin", password: "Admin123!" });
     expect(localStorage.getItem(TOKEN_KEY)).toBe("jwt-emitido");
@@ -42,9 +40,7 @@ describe("inicio de sesión", () => {
   it("vuelve a la página que el guard había interrumpido", async () => {
     loginSucceeds();
     const { user, router } = renderApp("/productos/nuevo");
-
     await fillAndSubmit(user, "admin", "Admin123!");
-
     expect(await screen.findByRole("heading", { name: "Nuevo producto" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/productos/nuevo");
   });
@@ -56,9 +52,7 @@ describe("inicio de sesión", () => {
       )
     );
     const { user } = renderApp("/login");
-
     await fillAndSubmit(user, "admin", "mala");
-
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Usuario o contraseña incorrectos. Vuelve a escribir la contraseña."
     );
@@ -70,10 +64,8 @@ describe("inicio de sesión", () => {
   it("explica el bloqueo por demasiados intentos y la falta de conexión", async () => {
     server.use(http.post(api("/Auth/login"), () => new HttpResponse(null, { status: 429 })));
     const { user } = renderApp("/login");
-
     await fillAndSubmit(user, "admin", "mala");
     expect(await screen.findByRole("alert")).toHaveTextContent("Demasiados intentos");
-
     server.use(http.post(api("/Auth/login"), () => HttpResponse.error()));
     await user.type(screen.getByLabelText("Contraseña"), "otra");
     await user.click(screen.getByRole("button", { name: "Iniciar sesión" }));
@@ -82,9 +74,7 @@ describe("inicio de sesión", () => {
 
   it("pide usuario y contraseña si el formulario se envía vacío", async () => {
     const { user } = renderApp("/login");
-
     await user.click(await screen.findByRole("button", { name: "Iniciar sesión" }));
-
     expect(screen.getByRole("alert")).toHaveTextContent("Escribe el usuario y la contraseña.");
     expect(screen.getByLabelText("Usuario")).toHaveFocus();
   });

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../auth/authContext";
 import type { Category, ProductPage } from "../../services/types";
@@ -7,11 +7,20 @@ import { count, isCancelled, money, problemMessage } from "../../shared/format";
 import { ProductDetailModal } from "./ProductDetailModal";
 import { isSearchable, productService, type ProductFilters } from "./productService";
 
-const pageSizes = [5, 10, 20, 50, 100];
-
 const initialFilters: ProductFilters = { page: 1, pageSize: 10, search: "", categoryId: "", discontinued: "" };
 
 type ListLocationState = { denied?: boolean } | null;
+
+function pageSteps(current: number, last: number) {
+  const atStart = current <= 1;
+  const atEnd = current >= last;
+  return [
+    { label: "Primera página", mark: "|<", disabled: atStart, target: 1 },
+    { label: "Página anterior", mark: "<", disabled: atStart, target: current - 1 },
+    { label: "Página siguiente", mark: ">", disabled: atEnd, target: current + 1 },
+    { label: "Última página", mark: ">|", disabled: atEnd, target: last }
+  ];
+}
 
 export function ProductListPage() {
   const { can } = useAuth();
@@ -22,7 +31,6 @@ export function ProductListPage() {
   // El aviso de «rol sin permiso» se retira en cuanto la persona sigue usando el listado.
   const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
   const showDenied = denied && dismissedNotice !== location.key;
-
   const [categories, setCategories] = useState<Category[]>([]);
   const [page, setPage] = useState<ProductPage | null>(null);
   const [filters, setFilters] = useState<ProductFilters>(initialFilters);
@@ -53,9 +61,7 @@ export function ProductListPage() {
         setError("");
       })
       .catch((reason: unknown) => {
-        if (!isCancelled(reason)) {
-          setError(problemMessage(reason));
-        }
+        if (!isCancelled(reason)) setError(problemMessage(reason));
       });
     return () => controller.abort();
   }, [filters, reloadKey]);
@@ -65,23 +71,19 @@ export function ProductListPage() {
     setFilters((current) => ({ ...current, ...changes, page: changes.page ?? 1 }));
   }
 
-  function onSearch(event: FormEvent<HTMLFormElement>) {
+  function onSearch(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = searchText.trim();
     if (text !== "" && !isSearchable(text)) {
       setSearchHint("Escribe al menos 3 letras o números seguidos para buscar.");
       return;
     }
-
     setSearchHint("");
     applyFilters({ search: text });
   }
 
   async function confirmRemove() {
-    if (!pendingDelete) {
-      return;
-    }
-
+    if (!pendingDelete) return;
     setRemoving(true);
     try {
       await productService.remove(pendingDelete.id);
@@ -116,13 +118,7 @@ export function ProductListPage() {
           ) : null}
         </div>
       </div>
-
-      {showDenied ? (
-        <p className="notice" role="status">
-          Tu rol no permite esa acción.
-        </p>
-      ) : null}
-
+      {showDenied ? <output className="notice">Tu rol no permite esa acción.</output> : null}
       <form className="filters" onSubmit={onSearch} role="search">
         <input
           aria-label="Buscar"
@@ -153,29 +149,19 @@ export function ProductListPage() {
         </select>
         <button type="submit">Buscar</button>
       </form>
-
-      {searchHint ? (
-        <p className="hint" role="status">
-          {searchHint}
-        </p>
-      ) : null}
-
+      {searchHint ? <output className="hint">{searchHint}</output> : null}
       {error ? (
         <p className="error" role="alert">
           {error}
         </p>
       ) : null}
-
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Producto</th>
-              <th>Categoría</th>
-              <th>Proveedor</th>
-              <th>Precio</th>
-              <th>Stock</th>
-              <th>Estado</th>
+              {["Producto", "Categoría", "Proveedor", "Precio", "Stock", "Estado"].map((heading) => (
+                <th key={heading}>{heading}</th>
+              ))}
               <th>
                 <span className="sr-only">Acciones</span>
               </th>
@@ -220,7 +206,6 @@ export function ProductListPage() {
           </tbody>
         </table>
       </div>
-
       {page ? (
         <div className="pager">
           <label className="pager-size">
@@ -229,7 +214,7 @@ export function ProductListPage() {
               value={filters.pageSize}
               onChange={(event) => applyFilters({ pageSize: Number(event.target.value) })}
             >
-              {pageSizes.map((size) => (
+              {[5, 10, 20, 50, 100].map((size) => (
                 <option key={size} value={size}>
                   {size}
                 </option>
@@ -241,42 +226,20 @@ export function ProductListPage() {
             {count(totalPages)}
           </span>
           <div className="pager-nav">
-            <button
-              type="button"
-              aria-label="Primera página"
-              disabled={page.page <= 1}
-              onClick={() => applyFilters({ page: 1 })}
-            >
-              |&lt;
-            </button>
-            <button
-              type="button"
-              aria-label="Página anterior"
-              disabled={page.page <= 1}
-              onClick={() => applyFilters({ page: page.page - 1 })}
-            >
-              &lt;
-            </button>
-            <button
-              type="button"
-              aria-label="Página siguiente"
-              disabled={page.page >= totalPages}
-              onClick={() => applyFilters({ page: page.page + 1 })}
-            >
-              &gt;
-            </button>
-            <button
-              type="button"
-              aria-label="Última página"
-              disabled={page.page >= totalPages}
-              onClick={() => applyFilters({ page: totalPages })}
-            >
-              &gt;|
-            </button>
+            {pageSteps(page.page, totalPages).map((step) => (
+              <button
+                key={step.label}
+                type="button"
+                aria-label={step.label}
+                disabled={step.disabled}
+                onClick={() => applyFilters({ page: step.target })}
+              >
+                {step.mark}
+              </button>
+            ))}
           </div>
         </div>
       ) : null}
-
       {detailId ? <ProductDetailModal productId={detailId} onClose={() => setDetailId(null)} /> : null}
       {pendingDelete ? (
         <ConfirmDialog

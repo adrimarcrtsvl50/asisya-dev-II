@@ -34,66 +34,44 @@ export function isSearchable(text: string): boolean {
   return /[\p{L}\p{N}]{3}/u.test(text);
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await httpClient.get<T>(path, { signal });
-  return response.data;
+async function body<T>(pending: Promise<{ data: T }>): Promise<T> {
+  return (await pending).data;
+}
+
+function get<T>(path: string, signal?: AbortSignal, params?: Record<string, string | number | boolean>) {
+  return body(httpClient.get<T>(path, { params, signal }));
 }
 
 export const productService = {
   categories: (signal?: AbortSignal) => get<Category[]>("/Category", signal),
-
   suppliers: (signal?: AbortSignal) => get<Supplier[]>("/Supplier", signal),
-
-  async list(filters: ProductFilters, signal?: AbortSignal): Promise<ProductPage> {
+  list(filters: ProductFilters, signal?: AbortSignal) {
     const params: Record<string, string | number | boolean> = {
       page: filters.page,
       pageSize: filters.pageSize,
       sortBy: "name",
       descending: false
     };
-    if (filters.search) {
-      params.search = filters.search;
+    for (const key of ["search", "categoryId", "discontinued"] as const) {
+      if (filters[key]) params[key] = filters[key];
     }
-    if (filters.categoryId) {
-      params.categoryId = filters.categoryId;
-    }
-    if (filters.discontinued) {
-      params.discontinued = filters.discontinued;
-    }
-
-    const response = await httpClient.get<ProductPage>("/Products", { params, signal });
-    return response.data;
+    return get<ProductPage>("/Products", signal, params);
   },
-
   async detail(id: string, signal?: AbortSignal): Promise<LoadedProduct> {
     const response = await httpClient.get<ProductDetail>(`/Products/${id}`, { signal });
     return { product: response.data, etag: String(response.headers["etag"] ?? "") };
   },
-
-  async create(input: ProductInput): Promise<ProductDetail> {
-    const response = await httpClient.post<ProductDetail>("/Products", input);
-    return response.data;
-  },
-
-  async update(id: string, input: ProductInput, etag?: string): Promise<ProductDetail> {
+  create: (input: ProductInput) => body(httpClient.post<ProductDetail>("/Products", input)),
+  update(id: string, input: ProductInput, etag?: string) {
     const headers = etag ? { "If-Match": etag } : undefined;
-    const response = await httpClient.put<ProductDetail>(`/Products/${id}`, input, { headers });
-    return response.data;
+    return body(httpClient.put<ProductDetail>(`/Products/${id}`, input, { headers }));
   },
-
-  async remove(id: string): Promise<void> {
+  async remove(id: string) {
     await httpClient.delete(`/Products/${id}`);
   },
-
-  async createCategory(name: string, description: string): Promise<Category> {
-    const response = await httpClient.post<Category>("/Category", { name, description });
-    return response.data;
-  },
-
-  async generate(count: number, mode: BulkMode): Promise<BulkResult> {
-    const response = await httpClient.post<BulkResult>("/Product", { count, categories: DEFAULT_CATEGORIES, mode });
-    return response.data;
-  },
-
+  createCategory: (name: string, description: string) =>
+    body(httpClient.post<Category>("/Category", { name, description })),
+  generate: (count: number, mode: BulkMode) =>
+    body(httpClient.post<BulkResult>("/Product", { count, categories: DEFAULT_CATEGORIES, mode })),
   job: (id: string, signal?: AbortSignal) => get<BulkJob>(`/Product/jobs/${id}`, signal)
 };

@@ -10,23 +10,20 @@ export const CLOUD_ID = "784c154f-9fc2-4304-9e92-d915710562f4";
 export const SUPPLIER_ID = "8f1b1a4e-6c2d-4a7e-9b11-2d6f0a9c1001";
 export const PRODUCT_ID = "0b0b3f6e-2b1f-4d0c-9f2a-1c2d3e4f5a6b";
 
+function category(id: string, name: string, description: string): Category {
+  return {
+    id,
+    name,
+    description,
+    hasPicture: true,
+    pictureContentType: "image/svg+xml",
+    pictureUrl: `/Category/${id}/picture`
+  };
+}
+
 export const categories: Category[] = [
-  {
-    id: CLOUD_ID,
-    name: "CLOUD",
-    description: "Servicios elásticos",
-    hasPicture: true,
-    pictureContentType: "image/svg+xml",
-    pictureUrl: `/Category/${CLOUD_ID}/picture`
-  },
-  {
-    id: SERVERS_ID,
-    name: "SERVIDORES",
-    description: "Infraestructura física",
-    hasPicture: true,
-    pictureContentType: "image/svg+xml",
-    pictureUrl: `/Category/${SERVERS_ID}/picture`
-  }
+  category(CLOUD_ID, "CLOUD", "Servicios elásticos"),
+  category(SERVERS_ID, "SERVIDORES", "Infraestructura física")
 ];
 
 export const suppliers: Supplier[] = [

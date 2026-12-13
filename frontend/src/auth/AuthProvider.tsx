@@ -8,7 +8,7 @@ import { can, type Permission } from "./permissions";
 // setTimeout no admite esperas de más de 2^31-1 ms.
 const MAX_TIMER_MS = 2_147_483_647;
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
   const [session, setSession] = useState<Session | null>(() => readSession());
 
   // La sesión puede terminar fuera de React (por ejemplo, cuando la API responde 401).
@@ -16,10 +16,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Cierra la sesión en el momento en que vence el token, sin esperar a la siguiente solicitud.
   useEffect(() => {
-    if (!session) {
-      return;
-    }
-
+    if (!session) return;
     const remaining = Date.parse(session.expiresAt) - Date.now();
     const timer = window.setTimeout(endSession, Math.min(Math.max(remaining, 0), MAX_TIMER_MS));
     return () => window.clearTimeout(timer);
@@ -32,7 +29,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: { username: data.username, role: data.role },
       expiresAt: data.expiresAt
     };
-
     saveSession(next);
     setSession(next);
   }, []);

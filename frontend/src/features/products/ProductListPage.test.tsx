@@ -17,9 +17,13 @@ function trackListRequests(respond: (params: URLSearchParams) => ReturnType<type
   return requests;
 }
 
+function openList(role = "Admin") {
+  signIn(role);
+  return renderApp("/productos");
+}
+
 describe("listado de productos", () => {
   it("muestra los productos con su categoría, proveedor, precio, stock y estado", async () => {
-    signIn("Admin");
     server.use(
       http.get(api("/Products"), () =>
         HttpResponse.json(
@@ -30,35 +34,28 @@ describe("listado de productos", () => {
         )
       )
     );
-
-    renderApp("/productos");
-
+    openList();
     const row = (await screen.findByText("ProLiant bogota-1")).closest("tr")!;
-    expect(within(row).getByText("SERVIDORES")).toBeInTheDocument();
-    expect(within(row).getByText("Andes Rack")).toBeInTheDocument();
-    expect(within(row).getByText("1U rack")).toBeInTheDocument();
-    expect(within(row).getByText("25")).toBeInTheDocument();
-    expect(within(row).getByText("Activo")).toBeInTheDocument();
+    for (const text of ["SERVIDORES", "Andes Rack", "1U rack", "25", "Activo"]) {
+      expect(within(row).getByText(text)).toBeInTheDocument();
+    }
     expect(within(screen.getByText("Atlas madrid-2").closest("tr")!).getByText("Descontinuado")).toBeInTheDocument();
     expect(screen.getByText(/2 registros — página 1 de 1/)).toBeInTheDocument();
   });
 
   it("escribe el total en singular y con separador de miles", async () => {
-    signIn("Reader");
     server.use(http.get(api("/Products"), () => HttpResponse.json(page([product()], { totalCount: 1 }))));
-    const single = renderApp("/productos");
+    const single = openList("Reader");
     expect(await screen.findByText(/1 registro — página 1 de 1/)).toBeInTheDocument();
     single.unmount();
-
     server.use(
       http.get(api("/Products"), () => HttpResponse.json(page([product()], { totalCount: 203000, totalPages: 20300 })))
     );
-    renderApp("/productos");
+    openList("Reader");
     expect(await screen.findByText(/203\.000 registros — página 1 de 20\.300/)).toBeInTheDocument();
   });
 
   it("pide la primera página ordenada por nombre y avanza de página", async () => {
-    signIn("Admin");
     const requests = trackListRequests((params) =>
       page([product({ productName: `Producto de la página ${params.get("page")}` })], {
         page: Number(params.get("page")),
@@ -66,8 +63,7 @@ describe("listado de productos", () => {
         totalPages: 3
       })
     );
-    const { user } = renderApp("/productos");
-
+    const { user } = openList();
     await screen.findByText("Producto de la página 1");
     expect(Object.fromEntries(requests[0]!)).toEqual({
       page: "1",
@@ -76,98 +72,77 @@ describe("listado de productos", () => {
       descending: "false"
     });
     expect(screen.getByRole("button", { name: "Página anterior" })).toBeDisabled();
-
     await user.click(screen.getByRole("button", { name: "Página siguiente" }));
     expect(await screen.findByText("Producto de la página 2")).toBeInTheDocument();
-
     await user.click(screen.getByRole("button", { name: "Última página" }));
     expect(await screen.findByText("Producto de la página 3")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Página siguiente" })).toBeDisabled();
-
     await user.click(screen.getByRole("button", { name: "Primera página" }));
     expect(await screen.findByText("Producto de la página 1")).toBeInTheDocument();
   });
 
   it("busca, filtra y cambia el tamaño de página volviendo siempre a la primera", async () => {
-    signIn("Admin");
     const requests = trackListRequests(() => page([product()], { totalCount: 40, totalPages: 4 }));
-    const { user } = renderApp("/productos");
+    const { user } = openList();
     await screen.findByText("ProLiant bogota-1");
     const last = () => Object.fromEntries(requests.at(-1)!);
-
     await user.click(screen.getByRole("button", { name: "Página siguiente" }));
     await waitFor(() => expect(last().page).toBe("2"));
-
     await user.type(screen.getByLabelText("Buscar"), "  atlas  ");
     await user.click(screen.getByRole("button", { name: "Buscar" }));
     await waitFor(() => expect(last()).toMatchObject({ search: "atlas", page: "1" }));
-
     await screen.findByRole("option", { name: "CLOUD" });
     await user.selectOptions(screen.getByLabelText("Categoría"), CLOUD_ID);
     await waitFor(() => expect(last()).toMatchObject({ categoryId: CLOUD_ID, search: "atlas", page: "1" }));
-
     await user.selectOptions(screen.getByLabelText("Estado"), "true");
     await waitFor(() => expect(last().discontinued).toBe("true"));
-
     await user.selectOptions(screen.getByLabelText("Registros por página"), "50");
     await waitFor(() => expect(last()).toMatchObject({ pageSize: "50", page: "1" }));
   });
 
   it("no consulta con menos de tres letras o números seguidos y lo explica", async () => {
-    signIn("Reader");
     const requests = trackListRequests(() => page([product()]));
-    const { user } = renderApp("/productos");
+    const { user } = openList("Reader");
     await screen.findByText("ProLiant bogota-1");
     const hint = "Escribe al menos 3 letras o números seguidos para buscar.";
-
     for (const text of ["1U", "a-b", "%%%"]) {
       await user.clear(screen.getByLabelText("Buscar"));
       await user.type(screen.getByLabelText("Buscar"), text);
       await user.click(screen.getByRole("button", { name: "Buscar" }));
       expect(await screen.findByText(hint)).toBeInTheDocument();
     }
-
     expect(requests).toHaveLength(1);
-
     await user.clear(screen.getByLabelText("Buscar"));
     await user.type(screen.getByLabelText("Buscar"), "señal");
     await user.click(screen.getByRole("button", { name: "Buscar" }));
-
     await waitFor(() => expect(requests.at(-1)!.get("search")).toBe("señal"));
     expect(screen.queryByText(hint)).not.toBeInTheDocument();
   });
 
   it("avisa cuando no hay resultados y cuando la consulta falla", async () => {
-    signIn("Admin");
     server.use(http.get(api("/Products"), () => HttpResponse.json(page([]))));
-    const empty = renderApp("/productos");
+    const empty = openList();
     expect(await screen.findByText("No hay productos con esos filtros.")).toBeInTheDocument();
     empty.unmount();
-
     server.use(
       http.get(api("/Products"), () => HttpResponse.json({ detail: "Ocurrió un error inesperado." }, { status: 500 }))
     );
-    renderApp("/productos");
+    openList();
     expect(await screen.findByRole("alert")).toHaveTextContent("Ocurrió un error inesperado.");
   });
 
   it("abre la ficha con la foto de la categoría y la cierra", async () => {
-    signIn("Reader");
-    const { user } = renderApp("/productos");
-
+    const { user } = openList("Reader");
     await user.click(await screen.findByRole("button", { name: "Ver" }));
-
     const dialog = await screen.findByRole("dialog");
     const picture = await within(dialog).findByRole("img", { name: "Foto de la categoría SERVIDORES" });
     expect(picture).toHaveAttribute("src", "data:image/svg+xml;base64,PHN2Zy8+");
     expect(within(dialog).getByRole("heading", { name: "ProLiant bogota-1" })).toBeInTheDocument();
-
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("elimina un producto tras confirmar y recarga el listado", async () => {
-    signIn("Editor");
     let deleted = "";
     let remaining = [product()];
     server.use(
@@ -178,19 +153,16 @@ describe("listado de productos", () => {
         return new HttpResponse(null, { status: 204 });
       })
     );
-    const { user } = renderApp("/productos");
-
+    const { user } = openList("Editor");
     await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("¿Eliminar ProLiant bogota-1? Esta acción no se puede deshacer.");
     await user.click(within(dialog).getByRole("button", { name: "Eliminar" }));
-
     expect(await screen.findByText("No hay productos con esos filtros.")).toBeInTheDocument();
     expect(deleted).toBe(PRODUCT_ID);
   });
 
   it("cancela la eliminación sin llamar a la API y muestra el error si la API la rechaza", async () => {
-    signIn("Admin");
     let calls = 0;
     server.use(
       http.delete(api("/Products/:id"), () => {
@@ -198,13 +170,11 @@ describe("listado de productos", () => {
         return HttpResponse.json({ detail: "El producto tiene pedidos asociados." }, { status: 409 });
       })
     );
-    const { user } = renderApp("/productos");
-
+    const { user } = openList();
     await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(calls).toBe(0);
-
     await user.click(screen.getByRole("button", { name: "Eliminar" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Eliminar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("El producto tiene pedidos asociados.");
@@ -212,11 +182,8 @@ describe("listado de productos", () => {
   });
 
   it("no ofrece acciones de escritura ni de carga a un lector", async () => {
-    signIn("Reader");
-
-    renderApp("/productos");
+    openList("Reader");
     await screen.findByText("ProLiant bogota-1");
-
     expect(screen.getByRole("button", { name: "Ver" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
@@ -225,11 +192,8 @@ describe("listado de productos", () => {
   });
 
   it("ofrece crear, editar, eliminar y cargar a un administrador", async () => {
-    signIn("Admin");
-
-    renderApp("/productos");
+    openList();
     await screen.findByText("ProLiant bogota-1");
-
     expect(screen.getByRole("link", { name: "Editar" })).toHaveAttribute("href", `/productos/${PRODUCT_ID}/editar`);
     expect(screen.getByRole("button", { name: "Eliminar" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Crear producto" })).toHaveAttribute("href", "/productos/nuevo");

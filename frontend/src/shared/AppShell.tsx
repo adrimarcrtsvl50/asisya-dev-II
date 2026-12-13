@@ -3,7 +3,7 @@ import { useAuth } from "../auth/authContext";
 
 export function AppShell() {
   const { user, logout, can } = useAuth();
-
+  const account = `${user?.username ?? ""} · ${user?.role ?? ""}`;
   return (
     <div className="shell">
       <aside className="rail">
@@ -20,9 +20,7 @@ export function AppShell() {
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <span>
-            {user?.username} · {user?.role}
-          </span>
+          <span>{account}</span>
           <button type="button" className="ghost" onClick={logout}>
             Cerrar sesión
           </button>

@@ -39,10 +39,8 @@ public sealed class JwtTokenServiceTests
     public void Token_carries_identity_role_and_expiry()
     {
         var user = TestData.User("editor", Roles.Editor);
-
         var token = _service.Create(user);
         var jwt = new JsonWebTokenHandler().ReadJsonWebToken(token.AccessToken);
-
         token.ExpiresAt.Should().Be(TestData.Now.AddMinutes(90));
         jwt.ValidTo.Should().Be(TestData.Now.AddMinutes(90));
         jwt.Issuer.Should().Be("asisya");
@@ -59,10 +57,8 @@ public sealed class JwtTokenServiceTests
     {
         var token = _service.Create(TestData.User()).AccessToken;
         var handler = new JsonWebTokenHandler();
-
         var valid = await handler.ValidateTokenAsync(token, Parameters(Settings.Key));
         var forged = await handler.ValidateTokenAsync(token, Parameters("otra-clave-distinta-de-al-menos-32-caracteres"));
-
         valid.IsValid.Should().BeTrue();
         forged.IsValid.Should().BeFalse();
     }
@@ -72,10 +68,8 @@ public sealed class JwtTokenServiceTests
     {
         var handler = new JsonWebTokenHandler();
         var user = TestData.User();
-
         var first = handler.ReadJsonWebToken(_service.Create(user).AccessToken).GetClaim("jti").Value;
         var second = handler.ReadJsonWebToken(_service.Create(user).AccessToken).GetClaim("jti").Value;
-
         first.Should().NotBe(second);
     }
 
@@ -99,15 +93,19 @@ public sealed class JwtOptionsSetupTests
 
     private static JwtOptions Valid() => new() { Key = new string('k', 40), Issuer = "asisya", Audience = "clientes" };
 
+    private static JwtOptions BlankKey()
+    {
+        var options = Valid();
+        options.Key = string.Empty;
+        return options;
+    }
+
     [Fact]
     public void Development_gets_an_ephemeral_key_when_none_is_configured()
     {
         var setup = Setup(Environments.Development);
-        var options = Valid();
-        options.Key = string.Empty;
-
+        var options = BlankKey();
         setup.PostConfigure(null, options);
-
         options.Key.Length.Should().BeGreaterThanOrEqualTo(JwtOptions.MinimumKeyLength);
         setup.Validate(null, options).Succeeded.Should().BeTrue();
     }
@@ -116,14 +114,10 @@ public sealed class JwtOptionsSetupTests
     public void Development_uses_the_same_ephemeral_key_every_time_the_options_are_built()
     {
         var setup = Setup(Environments.Development);
-        var first = Valid();
-        var second = Valid();
-        first.Key = string.Empty;
-        second.Key = string.Empty;
-
+        var first = BlankKey();
+        var second = BlankKey();
         setup.PostConfigure(null, first);
         setup.PostConfigure(null, second);
-
         second.Key.Should().Be(first.Key, "quien firma y quien valida pueden recibir instancias distintas de las opciones");
     }
 
@@ -131,12 +125,9 @@ public sealed class JwtOptionsSetupTests
     public void Production_refuses_to_start_without_a_key()
     {
         var setup = Setup(Environments.Production);
-        var options = Valid();
-        options.Key = string.Empty;
-
+        var options = BlankKey();
         setup.PostConfigure(null, options);
         var result = setup.Validate(null, options);
-
         options.Key.Should().BeEmpty();
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Jwt:Key es obligatoria");
@@ -147,19 +138,14 @@ public sealed class JwtOptionsSetupTests
     {
         var options = Valid();
         var original = options.Key;
-
         Setup(Environments.Development).PostConfigure(null, options);
-
         options.Key.Should().Be(original);
     }
 
     [Fact]
     public void Validation_reports_short_keys_and_missing_issuer_or_audience()
     {
-        var options = new JwtOptions { Key = "corta", Issuer = " ", Audience = "" };
-
-        var result = Setup(Environments.Production).Validate(null, options);
-
+        var result = Setup(Environments.Production).Validate(null, new JwtOptions { Key = "corta", Issuer = " ", Audience = "" });
         result.Failures.Should().HaveCount(3);
         new JwtOptions { ExpirationMinutes = 0 }.Lifetime.Should().Be(TimeSpan.FromMinutes(1));
     }
@@ -174,7 +160,6 @@ public sealed class IdentityPasswordHasherTests
     {
         var first = _hasher.Hash("Admin123!");
         var second = _hasher.Hash("Admin123!");
-
         first.Should().NotBe(second).And.NotContain("Admin123!");
         _hasher.Verify(first, "Admin123!").Should().BeTrue();
         _hasher.Verify(first, "admin123!").Should().BeFalse();
@@ -183,6 +168,8 @@ public sealed class IdentityPasswordHasherTests
 
 public sealed class DistributedCatalogCacheTests
 {
+    private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(1);
+
     private readonly DistributedCatalogCache _cache = new(
         new MemoryDistributedCache(MsOptions.Create(new MemoryDistributedCacheOptions())),
         TimeProvider.System,
@@ -196,12 +183,17 @@ public sealed class DistributedCatalogCacheTests
         return Task.FromResult(new CategoryPicture(TestData.Png, "image/png"));
     }
 
+    private Task<T> Read<T>(string region, string key, Func<CancellationToken, Task<T>> load)
+        where T : class =>
+        _cache.GetOrCreateAsync(region, key, Ttl, load, CancellationToken.None);
+
+    private Task<CategoryPicture> Picture(string region, string key) => Read(region, key, Load);
+
     [Fact]
     public async Task Second_read_comes_from_the_cache()
     {
-        var first = await _cache.GetOrCreateAsync(CacheRegions.Categories, "picture:1", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
-        var second = await _cache.GetOrCreateAsync(CacheRegions.Categories, "picture:1", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
-
+        var first = await Picture(CacheRegions.Categories, "picture:1");
+        var second = await Picture(CacheRegions.Categories, "picture:1");
         _calls.Should().Be(1);
         second.Should().BeEquivalentTo(first);
         second.Content.Should().Equal(TestData.Png);
@@ -210,23 +202,20 @@ public sealed class DistributedCatalogCacheTests
     [Fact]
     public async Task Invalidating_a_region_forces_a_reload_of_that_region_only()
     {
-        await _cache.GetOrCreateAsync(CacheRegions.Categories, "a", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
-        await _cache.GetOrCreateAsync(CacheRegions.Products, "a", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
-
+        await Picture(CacheRegions.Categories, "a");
+        await Picture(CacheRegions.Products, "a");
         await _cache.InvalidateAsync(CacheRegions.Products, CancellationToken.None);
-        await _cache.GetOrCreateAsync(CacheRegions.Categories, "a", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
+        await Picture(CacheRegions.Categories, "a");
         _calls.Should().Be(2, "la región de categorías sigue vigente");
-
-        await _cache.GetOrCreateAsync(CacheRegions.Products, "a", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
+        await Picture(CacheRegions.Products, "a");
         _calls.Should().Be(3, "la región de productos se invalidó");
     }
 
     [Fact]
     public async Task Different_keys_do_not_share_entries()
     {
-        await _cache.GetOrCreateAsync(CacheRegions.Products, "a", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
-        await _cache.GetOrCreateAsync(CacheRegions.Products, "b", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
-
+        await Picture(CacheRegions.Products, "a");
+        await Picture(CacheRegions.Products, "b");
         _calls.Should().Be(2);
     }
 
@@ -241,14 +230,10 @@ public sealed class DistributedCatalogCacheTests
             PageSize = 25,
             TotalCount = 80
         };
-
-        await _cache.GetOrCreateAsync(CacheRegions.Products, "page", TimeSpan.FromMinutes(1), _ => Task.FromResult(page), CancellationToken.None);
-        await _cache.GetOrCreateAsync(CacheRegions.Products, "model", TimeSpan.FromMinutes(1), _ => Task.FromResult(model), CancellationToken.None);
-        var cachedPage = await _cache.GetOrCreateAsync<PagedResultDto<ProductListItemDto>>(
-            CacheRegions.Products, "page", TimeSpan.FromMinutes(1), _ => throw new InvalidOperationException("debía estar en caché"), CancellationToken.None);
-        var cachedModel = await _cache.GetOrCreateAsync<ProductReadModel>(
-            CacheRegions.Products, "model", TimeSpan.FromMinutes(1), _ => throw new InvalidOperationException("debía estar en caché"), CancellationToken.None);
-
+        await Read(CacheRegions.Products, "page", _ => Task.FromResult(page));
+        await Read(CacheRegions.Products, "model", _ => Task.FromResult(model));
+        var cachedPage = await Read<PagedResultDto<ProductListItemDto>>(CacheRegions.Products, "page", _ => throw new InvalidOperationException("debía estar en caché"));
+        var cachedModel = await Read<ProductReadModel>(CacheRegions.Products, "model", _ => throw new InvalidOperationException("debía estar en caché"));
         cachedPage.Should().BeEquivalentTo(page);
         cachedPage.TotalPages.Should().Be(4);
         cachedModel.Should().BeEquivalentTo(model);
@@ -262,10 +247,8 @@ public sealed class DistributedCatalogCacheTests
         broken.Setup(store => store.SetAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("sin respuesta"));
         var cache = new DistributedCatalogCache(broken.Object, TimeProvider.System, NullLogger<DistributedCatalogCache>.Instance);
-
-        var value = await cache.GetOrCreateAsync(CacheRegions.Products, "a", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
+        var value = await cache.GetOrCreateAsync(CacheRegions.Products, "a", Ttl, Load, CancellationToken.None);
         await cache.InvalidateAsync(CacheRegions.Products, CancellationToken.None);
-
         value.ContentType.Should().Be("image/png");
         _calls.Should().Be(1);
     }
@@ -279,9 +262,7 @@ public sealed class DistributedCatalogCacheTests
         readOnly.Setup(store => store.SetAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("sin respuesta"));
         var cache = new DistributedCatalogCache(readOnly.Object, TimeProvider.System, NullLogger<DistributedCatalogCache>.Instance);
-
-        var value = await cache.GetOrCreateAsync(CacheRegions.Products, "a", TimeSpan.FromMinutes(1), Load, CancellationToken.None);
-
+        var value = await cache.GetOrCreateAsync(CacheRegions.Products, "a", Ttl, Load, CancellationToken.None);
         value.Content.Should().Equal(TestData.Png);
     }
 
@@ -319,9 +300,7 @@ public sealed class BulkJobBackgroundTests
         using var signal = new BulkJobSignal();
         signal.Notify();
         signal.Notify();
-
         var wait = signal.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
-
         (await Task.WhenAny(wait, Task.Delay(TimeSpan.FromSeconds(5)))).Should().BeSameAs(wait);
     }
 
@@ -329,9 +308,7 @@ public sealed class BulkJobBackgroundTests
     public async Task Signal_returns_after_the_timeout_when_nobody_notifies()
     {
         using var signal = new BulkJobSignal();
-
         var act = () => signal.WaitAsync(TimeSpan.FromMilliseconds(20), CancellationToken.None);
-
         await act.Should().NotThrowAsync();
     }
 
@@ -346,11 +323,9 @@ public sealed class BulkJobBackgroundTests
             signal,
             MsOptions.Create(new BulkJobOptions { PollIntervalSeconds = 0.1 }),
             NullLogger<BulkJobWorker>.Instance);
-
         await worker.StartAsync(CancellationToken.None);
         await processor.ThirdCall.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await worker.StopAsync(CancellationToken.None);
-
         processor.Calls.Should().BeGreaterThanOrEqualTo(3);
     }
 
@@ -365,11 +340,9 @@ public sealed class BulkJobBackgroundTests
             signal,
             MsOptions.Create(new BulkJobOptions { WorkerEnabled = false }),
             NullLogger<BulkJobWorker>.Instance);
-
         await worker.StartAsync(CancellationToken.None);
         await worker.ExecuteTask!;
         await worker.StopAsync(CancellationToken.None);
-
         processor.Calls.Should().Be(0);
     }
 

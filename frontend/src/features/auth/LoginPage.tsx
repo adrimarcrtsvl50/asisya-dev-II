@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type SubmitEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../auth/authContext";
 import { statusOf } from "../../shared/format";
@@ -16,15 +16,11 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-
   // Tras iniciar sesión se vuelve a la página que el guard interrumpió.
   const destination = (location.state as LoginLocationState)?.from ?? "/productos";
+  if (isAuthenticated) return <Navigate to={destination} replace />;
 
-  if (isAuthenticated) {
-    return <Navigate to={destination} replace />;
-  }
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     if (!username.trim() || !password) {
@@ -32,7 +28,6 @@ export function LoginPage() {
       (username.trim() ? passwordRef : usernameRef).current?.focus();
       return;
     }
-
     setPending(true);
     try {
       await login(username.trim(), password);
@@ -98,13 +93,7 @@ export function LoginPage() {
 
 function loginErrorMessage(error: unknown): string {
   const status = statusOf(error);
-  if (status === undefined) {
-    return "No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.";
-  }
-
-  if (status === 429) {
-    return "Demasiados intentos. Espera un minuto antes de volver a probar.";
-  }
-
+  if (status === undefined) return "No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.";
+  if (status === 429) return "Demasiados intentos. Espera un minuto antes de volver a probar.";
   return "Usuario o contraseña incorrectos. Vuelve a escribir la contraseña.";
 }

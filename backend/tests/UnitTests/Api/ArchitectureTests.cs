@@ -33,33 +33,23 @@ public sealed class ArchitectureTests
     public void Application_knows_the_domain_but_not_the_infrastructure_or_the_web()
     {
         var references = References(Application);
-
         references.Should().Contain("Asisya.Domain");
-        references.Should().NotContain(name =>
-            name.StartsWith("Asisya.Infrastructure", StringComparison.Ordinal)
-            || name.StartsWith("Asisya.Api", StringComparison.Ordinal)
-            || name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
-            || name.StartsWith("Npgsql", StringComparison.Ordinal)
-            || name.StartsWith("StackExchange", StringComparison.Ordinal)
-            || name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal));
+        references.Should().NotContain(name => StartsWithAny(
+            name, "Asisya.Infrastructure", "Asisya.Api", "Microsoft.EntityFrameworkCore", "Npgsql", "StackExchange", "Microsoft.AspNetCore"));
     }
 
     [Fact]
     public void Infrastructure_implements_the_application_without_knowing_the_api()
     {
         var references = References(Infrastructure);
-
         references.Should().Contain("Asisya.Application");
-        references.Should().NotContain(name =>
-            name.StartsWith("Asisya.Api", StringComparison.Ordinal)
-            || name.StartsWith("Microsoft.AspNetCore.Mvc", StringComparison.Ordinal));
+        references.Should().NotContain(name => StartsWithAny(name, "Asisya.Api", "Microsoft.AspNetCore.Mvc"));
     }
 
     [Fact]
     public void Controllers_never_expose_domain_entities()
     {
-        var exposed = Api.GetTypes()
-            .Where(type => typeof(ControllerBase).IsAssignableFrom(type) && !type.IsAbstract)
+        var exposed = Controllers(concreteOnly: true)
             .SelectMany(controller => controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             .SelectMany(action => action.GetParameters().Select(parameter => parameter.ParameterType).Append(action.ReturnType))
             .SelectMany(Flatten)
@@ -71,17 +61,13 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
-    public void There_is_a_controller_for_each_resource()
-    {
-        var controllers = Api.GetTypes().Where(type => typeof(ControllerBase).IsAssignableFrom(type)).Select(type => type.Name);
-
-        controllers.Should().BeEquivalentTo(
+    public void There_is_a_controller_for_each_resource() =>
+        Controllers(concreteOnly: false).Select(type => type.Name).Should().BeEquivalentTo(
             nameof(AuthController),
             nameof(CategoriesController),
             nameof(ProductsController),
             nameof(ProductGenerationController),
             nameof(SuppliersController));
-    }
 
     [Fact]
     public void Entities_cannot_be_modified_from_outside()
@@ -98,34 +84,26 @@ public sealed class ArchitectureTests
     [Fact]
     public void Every_port_has_an_adapter()
     {
-        var ports = Application.GetTypes()
-            .Where(type => type.IsInterface && type.Namespace is not null && type.Namespace.Contains(".Abstractions.", StringComparison.Ordinal));
-        var implementations = Infrastructure.GetTypes().Concat(Application.GetTypes()).Where(type => type is { IsClass: true, IsAbstract: false }).ToList();
+        var ports = Application.GetTypes().Where(type =>
+            type.IsInterface && type.Namespace is not null && type.Namespace.Contains(".Abstractions.", StringComparison.Ordinal));
+        var implementations = Infrastructure.GetTypes()
+            .Concat(Application.GetTypes())
+            .Where(type => type is { IsClass: true, IsAbstract: false })
+            .ToList();
 
-        var orphans = ports
-            .Where(port => !implementations.Exists(port.IsAssignableFrom))
-            .Select(port => port.Name);
-
-        orphans.Should().BeEmpty();
+        ports.Where(port => !implementations.Exists(port.IsAssignableFrom)).Select(port => port.Name).Should().BeEmpty();
     }
 
-    private static IEnumerable<Type> Flatten(Type type)
-    {
-        yield return type;
+    private static IEnumerable<Type> Controllers(bool concreteOnly) =>
+        Api.GetTypes().Where(type => typeof(ControllerBase).IsAssignableFrom(type) && (!concreteOnly || !type.IsAbstract));
 
-        if (type.HasElementType)
-        {
-            foreach (var inner in Flatten(type.GetElementType()!))
-            {
-                yield return inner;
-            }
-        }
+    private static bool StartsWithAny(string name, params string[] prefixes) =>
+        prefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal));
 
-        foreach (var argument in type.GetGenericArguments().SelectMany(Flatten))
-        {
-            yield return argument;
-        }
-    }
+    private static IEnumerable<Type> Flatten(Type type) =>
+        Enumerable.Repeat(type, 1)
+            .Concat(type.HasElementType ? Flatten(type.GetElementType()!) : [])
+            .Concat(type.GetGenericArguments().SelectMany(Flatten));
 
     private static bool IsInitOnly(MethodInfo setter) =>
         setter.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(IsExternalInit));

@@ -51,13 +51,26 @@ const emptyValues: FormValues = {
   discontinued: false
 };
 
-function Field({ label, message, children }: { label: string; message?: string; children: ReactNode }) {
+function Field({ label, message, children }: Readonly<{ label: string; message?: string; children: ReactNode }>) {
   return (
     <label>
       <span>{label}</span>
       {children}
       {message ? <small role="alert">{message}</small> : null}
     </label>
+  );
+}
+
+function Choices<T extends { id: string }>({ items, label }: Readonly<{ items: T[]; label: (item: T) => string }>) {
+  return (
+    <>
+      <option value="">Selecciona</option>
+      {items.map((item) => (
+        <option key={item.id} value={item.id}>
+          {label(item)}
+        </option>
+      ))}
+    </>
   );
 }
 
@@ -70,7 +83,7 @@ export function ProductEditPage() {
   return <ProductForm productId={id} />;
 }
 
-function ProductForm({ productId }: { productId?: string }) {
+function ProductForm({ productId }: Readonly<{ productId?: string }>) {
   const editing = productId !== undefined;
   const navigate = useNavigate();
   const [categories, setCategories] = useState<Category[]>([]);
@@ -87,6 +100,9 @@ function ProductForm({ productId }: { productId?: string }) {
     reset,
     formState: { errors, isSubmitting }
   } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: emptyValues });
+  const report = (reason: unknown) => {
+    if (!isCancelled(reason)) setError(problemMessage(reason));
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -96,19 +112,12 @@ function ProductForm({ productId }: { productId?: string }) {
         setSuppliers(nextSuppliers);
         setListsReady(true);
       })
-      .catch((reason: unknown) => {
-        if (!isCancelled(reason)) {
-          setError(problemMessage(reason));
-        }
-      });
+      .catch(report);
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    if (!productId) {
-      return;
-    }
-
+    if (!productId) return;
     const controller = new AbortController();
     productService
       .detail(productId, controller.signal)
@@ -128,20 +137,14 @@ function ProductForm({ productId }: { productId?: string }) {
           discontinued: product.discontinued
         });
       })
-      .catch((reason: unknown) => {
-        if (!isCancelled(reason)) {
-          setError(problemMessage(reason));
-        }
-      });
+      .catch(report);
     return () => controller.abort();
   }, [productId, loadKey]);
 
   // Los valores se aplican cuando las listas ya están en pantalla: un <select> no puede marcar
   // una opción que todavía no existe.
   useEffect(() => {
-    if (loaded && listsReady) {
-      reset(loaded);
-    }
+    if (loaded && listsReady) reset(loaded);
   }, [loaded, listsReady, reset]);
 
   async function onSubmit(values: FormValues) {
@@ -171,22 +174,12 @@ function ProductForm({ productId }: { productId?: string }) {
         </Field>
         <Field label="Categoría" message={errors.categoryId?.message}>
           <select {...register("categoryId")}>
-            <option value="">Selecciona</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
+            <Choices items={categories} label={(category) => category.name} />
           </select>
         </Field>
         <Field label="Proveedor" message={errors.supplierId?.message}>
           <select {...register("supplierId")}>
-            <option value="">Selecciona</option>
-            {suppliers.map((supplier) => (
-              <option key={supplier.id} value={supplier.id}>
-                {supplier.companyName}
-              </option>
-            ))}
+            <Choices items={suppliers} label={(supplier) => supplier.companyName} />
           </select>
         </Field>
         <Field label="Precio" message={errors.unitPrice?.message}>

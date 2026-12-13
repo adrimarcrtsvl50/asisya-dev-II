@@ -29,19 +29,56 @@ spec:
           type: RuntimeDefault
       containers:
         - name: migrator
-          image: asisya-api
+          image: asisya-api:1.0.0
           args: ["--migrate-only"]
+          # Clave por clave: ninguna se inyecta dos veces. El secreto va aparte y no comparte nombres.
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              valueFrom:
+                configMapKeyRef:
+                  name: asisya-api-config
+                  key: ASPNETCORE_ENVIRONMENT
+            - name: Cache__Provider
+              valueFrom:
+                configMapKeyRef:
+                  name: asisya-api-config
+                  key: Cache__Provider
+            - name: Database__MigrateOnStartup
+              valueFrom:
+                configMapKeyRef:
+                  name: asisya-api-config
+                  key: Database__MigrateOnStartup
+            - name: Swagger__Enabled
+              valueFrom:
+                configMapKeyRef:
+                  name: asisya-api-config
+                  key: Swagger__Enabled
+            - name: BulkJobs__LeaseSeconds
+              valueFrom:
+                configMapKeyRef:
+                  name: asisya-api-config
+                  key: BulkJobs__LeaseSeconds
+            - name: ForwardedHeaders__Enabled
+              valueFrom:
+                configMapKeyRef:
+                  name: asisya-api-config
+                  key: ForwardedHeaders__Enabled
+            - name: ForwardedHeaders__KnownNetworks__0
+              valueFrom:
+                configMapKeyRef:
+                  name: asisya-api-config
+                  key: ForwardedHeaders__KnownNetworks__0
           envFrom:
-            - configMapRef:
-                name: asisya-api-config
             - secretRef:
                 name: asisya-api-secrets
           resources:
             requests:
               cpu: 100m
               memory: 128Mi
+              ephemeral-storage: 64Mi
             limits:
               memory: 384Mi
+              ephemeral-storage: 256Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

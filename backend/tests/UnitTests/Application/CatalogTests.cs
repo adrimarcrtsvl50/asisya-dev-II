@@ -21,7 +21,6 @@ public sealed class ProductQueryTests
     public void Normalize_trims_texts_and_restores_the_default_sort()
     {
         var query = new ProductQuery { Search = "  rack  ", CategoryName = " CLOUD ", SortBy = "  " }.Normalize();
-
         query.Search.Should().Be("rack");
         query.CategoryName.Should().Be("CLOUD");
         query.SortBy.Should().Be(ProductQuery.DefaultSort);
@@ -31,7 +30,6 @@ public sealed class ProductQueryTests
     public void Normalize_turns_blank_texts_into_null()
     {
         var query = new ProductQuery { Search = " ", CategoryName = "" }.Normalize();
-
         query.Search.Should().BeNull();
         query.CategoryName.Should().BeNull();
         query.IsCacheable.Should().BeTrue();
@@ -66,7 +64,7 @@ public sealed class ProductQueryTests
     public void CacheKey_changes_with_every_filter_and_ignores_category_casing()
     {
         var categoryId = Guid.NewGuid();
-        var keys = new[]
+        new[]
         {
             new ProductQuery().CacheKey(),
             new ProductQuery { Page = 2 }.CacheKey(),
@@ -80,9 +78,7 @@ public sealed class ProductQueryTests
             new ProductQuery { Discontinued = true }.CacheKey(),
             new ProductQuery { SortBy = "price" }.CacheKey(),
             new ProductQuery { Descending = false }.CacheKey()
-        };
-
-        keys.Should().OnlyHaveUniqueItems();
+        }.Should().OnlyHaveUniqueItems();
         new ProductQuery { CategoryName = "cloud" }.CacheKey().Should().Be(new ProductQuery { CategoryName = "CLOUD" }.CacheKey());
         new ProductQuery { SortBy = "unitPrice" }.CacheKey().Should().Be(new ProductQuery { SortBy = "price" }.CacheKey());
         KnownSortFields.Should().OnlyContain(field => ProductQuery.IsKnownSort(field));
@@ -97,24 +93,20 @@ public sealed class PictureTests
     private static readonly byte[] Svg = Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><SVG xmlns=\"http://www.w3.org/2000/svg\"/>");
 
     [Fact]
-    public void Inspector_recognises_each_allowed_format()
-    {
-        PictureInspector.MatchesContent(TestData.Png, "image/png").Should().BeTrue();
-        PictureInspector.MatchesContent(Jpeg, "IMAGE/JPEG").Should().BeTrue();
-        PictureInspector.MatchesContent(Gif, "image/gif").Should().BeTrue();
-        PictureInspector.MatchesContent(Webp, "image/webp").Should().BeTrue();
-        PictureInspector.MatchesContent(Svg, " image/svg+xml ").Should().BeTrue();
-    }
+    public void Inspector_recognises_each_allowed_format() =>
+        Accepts(true, (TestData.Png, "image/png"), (Jpeg, "IMAGE/JPEG"), (Gif, "image/gif"), (Webp, "image/webp"), (Svg, " image/svg+xml "));
 
     [Fact]
     public void Inspector_rejects_content_that_does_not_match_the_declared_type()
     {
-        PictureInspector.MatchesContent(Jpeg, "image/png").Should().BeFalse();
-        PictureInspector.MatchesContent(TestData.Png, "image/svg+xml").Should().BeFalse();
-        PictureInspector.MatchesContent(TestData.Png, "text/html").Should().BeFalse();
-        PictureInspector.MatchesContent(TestData.Png, null).Should().BeFalse();
-        PictureInspector.MatchesContent([], "image/png").Should().BeFalse();
-        PictureInspector.MatchesContent(Encoding.ASCII.GetBytes("RIFF"), "image/webp").Should().BeFalse();
+        Accepts(
+            false,
+            (Jpeg, "image/png"),
+            (TestData.Png, "image/svg+xml"),
+            (TestData.Png, "text/html"),
+            (TestData.Png, null),
+            ([], "image/png"),
+            (Encoding.ASCII.GetBytes("RIFF"), "image/webp"));
     }
 
     [Theory]
@@ -132,7 +124,6 @@ public sealed class PictureTests
     public void Default_picture_depends_on_the_category_name(string name, string expectedText)
     {
         var picture = CategoryPictures.DefaultFor(name);
-
         picture.ContentType.Should().Be("image/svg+xml");
         Encoding.UTF8.GetString(picture.Content).Should().Contain(expectedText);
         PictureInspector.MatchesContent(picture.Content, picture.ContentType).Should().BeTrue();
@@ -151,9 +142,11 @@ public sealed class PictureTests
     public void Picture_url_points_to_the_category_resource()
     {
         var id = Guid.NewGuid();
-
         CategoryPictures.UrlFor(id).Should().Be($"/Category/{id}/picture");
     }
+
+    private static void Accepts(bool expected, params (byte[] Content, string? Type)[] samples) =>
+        samples.Should().OnlyContain(sample => PictureInspector.MatchesContent(sample.Content, sample.Type) == expected);
 }
 
 public sealed class RandomProductFactoryTests
@@ -165,7 +158,6 @@ public sealed class RandomProductFactoryTests
     public void Generate_spreads_products_evenly_across_categories_and_suppliers()
     {
         var products = RandomProductFactory.Generate(1000, Categories, Suppliers, TestData.Now).ToList();
-
         products.Should().HaveCount(1000);
         products.Count(product => product.CategoryId == Categories[0].Id).Should().Be(500);
         products.Count(product => product.CategoryId == Categories[1].Id).Should().Be(500);
@@ -177,19 +169,14 @@ public sealed class RandomProductFactoryTests
     }
 
     [Fact]
-    public void Generate_is_lazy_and_creates_products_only_when_enumerated()
-    {
-        var sequence = RandomProductFactory.Generate(100_000, Categories, Suppliers, TestData.Now);
-
-        sequence.Take(3).Should().HaveCount(3);
-    }
+    public void Generate_is_lazy_and_creates_products_only_when_enumerated() =>
+        RandomProductFactory.Generate(100_000, Categories, Suppliers, TestData.Now).Take(3).Should().HaveCount(3);
 
     [Fact]
     public void Create_uses_the_vocabulary_of_the_category()
     {
         var cloud = RandomProductFactory.Create(Categories[1], Suppliers[0], 0, TestData.Now);
         var server = RandomProductFactory.Create(Categories[0], Suppliers[0], 0, TestData.Now);
-
         cloud.QuantityPerUnit.Should().Be("1 instancia / hora");
         cloud.UnitPrice.Should().BeInRange(15m, 495m);
         cloud.Discontinued.Should().BeTrue("la secuencia 0 es múltiplo de 17");
@@ -214,11 +201,8 @@ public sealed class MapperTests
     {
         var entity = TestData.Category("CLOUD");
         var summary = TestData.Summary("CLOUD");
-
-        var fromEntity = CategoryMapper.ToDto(entity);
         var fromSummary = CategoryMapper.ToDto(summary);
-
-        fromEntity.Should().BeEquivalentTo(new CategoryDto(
+        CategoryMapper.ToDto(entity).Should().BeEquivalentTo(new CategoryDto(
             entity.Id, "CLOUD", "Descripción", true, "image/svg+xml", $"/Category/{entity.Id}/picture", TestData.Now));
         fromSummary.Id.Should().Be(summary.Id);
         fromSummary.PictureUrl.Should().Be($"/Category/{summary.Id}/picture");
@@ -229,10 +213,7 @@ public sealed class MapperTests
     public void Product_list_item_copies_the_read_model()
     {
         var model = TestData.ReadModel();
-
-        var dto = ProductMapper.ToListItem(model);
-
-        dto.Should().BeEquivalentTo(new ProductListItemDto(
+        ProductMapper.ToListItem(model).Should().BeEquivalentTo(new ProductListItemDto(
             model.Id, "ProLiant DL380", model.SupplierId, "Andes Rack", model.CategoryId, "SERVIDORES", "1U rack", 3450m, 25, 2, 5, false, TestData.Now));
     }
 
@@ -240,9 +221,7 @@ public sealed class MapperTests
     public void Product_detail_embeds_the_category_picture_once()
     {
         var model = TestData.ReadModel(version: 42);
-
         var dto = ProductMapper.ToDetail(model, new CategoryPicture(TestData.Png, "image/png"));
-
         dto.ProductId.Should().Be(model.Id);
         dto.CategoryPicture.Should().StartWith("data:image/png;base64,");
         dto.CategoryPictureUrl.Should().Be($"/Category/{model.CategoryId}/picture");
@@ -259,9 +238,7 @@ public sealed class MapperTests
     {
         var request = TestData.CreateRequest() with { QuantityPerUnit = " " };
         var id = Guid.NewGuid();
-
         var product = ProductMapper.ToEntity(request, id, TestData.Now);
-
         product.Id.Should().Be(id);
         product.QuantityPerUnit.Should().Be(CatalogRules.DefaultQuantityPerUnit);
         product.ProductName.Should().Be("Rack de borde");
@@ -272,7 +249,6 @@ public sealed class MapperTests
     public void Supplier_maps_every_field()
     {
         var supplier = Supplier.Create(Guid.NewGuid(), "Andes Rack", "Laura", "Bogotá", "Colombia", "Gerente", "Calle 72", "Cundinamarca", "110221", "601", "602", "https://x.example");
-
         SupplierMapper.ToDto(supplier).Should().BeEquivalentTo(new SupplierDto(
             supplier.Id, "Andes Rack", "Laura", "Bogotá", "Colombia", "Gerente", "Calle 72", "Cundinamarca", "110221", "601", "602", "https://x.example"));
     }
@@ -281,16 +257,8 @@ public sealed class MapperTests
     public void Bulk_job_maps_its_state()
     {
         var job = BulkJob.Queue(Guid.NewGuid(), 250, ["CLOUD"], "servicio", TestData.Now);
-
-        var dto = BulkJobMapper.ToDto(job);
-
-        dto.Id.Should().Be(job.Id);
-        dto.Status.Should().Be(nameof(BulkJobStatus.Queued));
-        dto.RequestedCount.Should().Be(250);
-        dto.Categories.Should().Equal("CLOUD");
-        dto.RequestedBy.Should().Be("servicio");
-        dto.CreatedAt.Should().Be(TestData.Now);
-        dto.FinishedAt.Should().BeNull();
+        BulkJobMapper.ToDto(job).Should().BeEquivalentTo(new BulkJobDto(
+            job.Id, nameof(BulkJobStatus.Queued), 250, 0, 0, null, ["CLOUD"], 0, "servicio", TestData.Now, null, null));
     }
 
     [Fact]
@@ -307,28 +275,21 @@ public sealed class ApplicationExceptionTests
     [Fact]
     public void Validation_exception_groups_messages_by_camel_case_path()
     {
-        var result = new ValidationResult(
+        var exception = new ValidationFailedException(new ValidationResult(
         [
             new ValidationFailure("ProductName", "El nombre es obligatorio."),
             new ValidationFailure("ProductName", "El nombre es obligatorio."),
             new ValidationFailure("Items[3].UnitPrice", "El precio no puede ser negativo.")
-        ]);
-
-        var exception = new ValidationFailedException(result);
-
+        ]));
         exception.Errors.Should().ContainKey("productName").WhoseValue.Should().Equal("El nombre es obligatorio.");
         exception.Errors.Should().ContainKey("items[3].unitPrice");
         exception.Message.Should().Be("La solicitud no es válida.");
     }
 
     [Fact]
-    public void Validation_exception_for_a_single_field_carries_its_message()
-    {
-        var exception = new ValidationFailedException("CategoryId", "La categoría no existe.");
-
-        exception.Errors.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new KeyValuePair<string, string[]>("categoryId", ["La categoría no existe."]));
-    }
+    public void Validation_exception_for_a_single_field_carries_its_message() =>
+        new ValidationFailedException("CategoryId", "La categoría no existe.").Errors.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new KeyValuePair<string, string[]>("categoryId", ["La categoría no existe."]));
 
     [Theory]
     [InlineData("ProductName", "productName")]
@@ -342,17 +303,12 @@ public sealed class ApplicationExceptionTests
     public void Standard_constructors_keep_message_and_inner_exception()
     {
         var inner = new InvalidOperationException("causa");
-
         new ValidationFailedException().Errors.Should().BeEmpty();
         new ValidationFailedException("mensaje", inner).InnerException.Should().BeSameAs(inner);
-        new NotFoundException().Message.Should().NotBeNullOrEmpty();
-        new NotFoundException("no está", inner).InnerException.Should().BeSameAs(inner);
-        new ConflictException().Message.Should().NotBeNullOrEmpty();
-        new ConflictException("choque", inner).InnerException.Should().BeSameAs(inner);
-        new PreconditionFailedException().Message.Should().NotBeNullOrEmpty();
-        new PreconditionFailedException("cambió", inner).InnerException.Should().BeSameAs(inner);
-        new UnauthorizedAppException().Message.Should().NotBeNullOrEmpty();
-        new UnauthorizedAppException("no", inner).InnerException.Should().BeSameAs(inner);
+        Keeps(new NotFoundException(), new NotFoundException("no está", inner), inner);
+        Keeps(new ConflictException(), new ConflictException("choque", inner), inner);
+        Keeps(new PreconditionFailedException(), new PreconditionFailedException("cambió", inner), inner);
+        Keeps(new UnauthorizedAppException(), new UnauthorizedAppException("no", inner), inner);
     }
 
     [Fact]
@@ -360,10 +316,14 @@ public sealed class ApplicationExceptionTests
     {
         var validator = new InlineValidator<LoginRequest>();
         validator.RuleFor(request => request.Username).NotEmpty().WithMessage("El usuario es obligatorio.");
-
         await validator.EnsureValidAsync(new LoginRequest { Username = "admin" }, CancellationToken.None);
         var act = () => validator.EnsureValidAsync(new LoginRequest(), CancellationToken.None);
-
         (await act.Should().ThrowAsync<ValidationFailedException>()).Which.Errors.Should().ContainKey("username");
+    }
+
+    private static void Keeps(Exception bare, Exception wrapped, Exception inner)
+    {
+        bare.Message.Should().NotBeNullOrEmpty();
+        wrapped.InnerException.Should().BeSameAs(inner);
     }
 }

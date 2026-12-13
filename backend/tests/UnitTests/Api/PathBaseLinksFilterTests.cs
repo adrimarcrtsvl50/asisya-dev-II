@@ -17,21 +17,20 @@ namespace Asisya.UnitTests.Api;
 public sealed class PathBaseLinksFilterTests
 {
     private static readonly Guid CategoryId = Guid.Parse("11111111-2222-3333-4444-555555555555");
+    private static readonly string Picture = $"/Category/{CategoryId}/picture";
 
     private static CategoryDto Category() =>
-        new(CategoryId, "CLOUD", "Servicios", true, "image/svg+xml", $"/Category/{CategoryId}/picture", TestData.Now);
+        new(CategoryId, "CLOUD", "Servicios", true, "image/svg+xml", Picture, TestData.Now);
 
     private static T Run<T>(T result, string pathBase)
         where T : IActionResult
     {
-        var httpContext = new DefaultHttpContext();
-        httpContext.Request.PathBase = pathBase;
-        var context = new ResultExecutingContext(
-            new ActionContext(httpContext, new RouteData(), new ActionDescriptor()), [], result, controller: new object());
-
+        var httpContext = new DefaultHttpContext { Request = { PathBase = pathBase } };
+        var executing = new ResultExecutingContext(
+            new ActionContext(httpContext, new RouteData(), new ActionDescriptor()), [], result, new object());
         var filter = new PathBaseLinksFilter();
-        filter.OnResultExecuting(context);
-        filter.OnResultExecuted(new ResultExecutedContext(context, [], result, controller: new object()));
+        filter.OnResultExecuting(executing);
+        filter.OnResultExecuted(new ResultExecutedContext(executing, [], result, new object()));
         return result;
     }
 
@@ -39,8 +38,7 @@ public sealed class PathBaseLinksFilterTests
     public void Without_a_prefix_nothing_changes()
     {
         var category = Category();
-
-        var result = Run(new CreatedResult($"/Category/{CategoryId}", category), pathBase: string.Empty);
+        var result = Run(new CreatedResult($"/Category/{CategoryId}", category), string.Empty);
 
         result.Location.Should().Be($"/Category/{CategoryId}");
         result.Value.Should().BeSameAs(category);
@@ -52,7 +50,7 @@ public sealed class PathBaseLinksFilterTests
         var result = Run(new CreatedResult($"/Category/{CategoryId}", Category()), "/api");
 
         result.Location.Should().Be($"/api/Category/{CategoryId}");
-        result.Value.Should().BeOfType<CategoryDto>().Which.PictureUrl.Should().Be($"/api/Category/{CategoryId}/picture");
+        result.Value.Should().BeOfType<CategoryDto>().Which.PictureUrl.Should().Be($"/api{Picture}");
     }
 
     [Fact]
@@ -60,7 +58,6 @@ public sealed class PathBaseLinksFilterTests
     {
         var jobId = Guid.NewGuid();
         var body = new BulkOperationResponseDto("Queued", 10, 0, 0, "postgresql-binary-copy", jobId);
-
         var result = Run(new AcceptedResult($"/Product/jobs/{jobId}", body), "/api");
 
         result.Location.Should().Be($"/api/Product/jobs/{jobId}");
@@ -72,10 +69,8 @@ public sealed class PathBaseLinksFilterTests
     {
         IReadOnlyList<CategoryDto> categories = [Category(), Category() with { Name = "SERVIDORES" }];
 
-        var result = Run(new OkObjectResult(categories), "/api");
-
-        result.Value.Should().BeAssignableTo<IEnumerable<CategoryDto>>()
-            .Which.Should().OnlyContain(category => category.PictureUrl == $"/api/Category/{CategoryId}/picture");
+        Run(new OkObjectResult(categories), "/api").Value.Should().BeAssignableTo<IEnumerable<CategoryDto>>()
+            .Which.Should().OnlyContain(category => category.PictureUrl == $"/api{Picture}");
     }
 
     [Fact]
@@ -83,10 +78,8 @@ public sealed class PathBaseLinksFilterTests
     {
         var detail = ProductMapper.ToDetail(TestData.ReadModel(categoryId: CategoryId), picture: null);
 
-        var result = Run(new OkObjectResult(detail), "/api");
-
-        result.Value.Should().BeOfType<ProductDetailDto>()
-            .Which.CategoryPictureUrl.Should().Be($"/api/Category/{CategoryId}/picture");
+        Run(new OkObjectResult(detail), "/api").Value.Should().BeOfType<ProductDetailDto>()
+            .Which.CategoryPictureUrl.Should().Be($"/api{Picture}");
     }
 
     [Fact]

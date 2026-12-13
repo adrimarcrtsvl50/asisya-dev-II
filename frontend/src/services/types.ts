@@ -15,13 +15,7 @@ export type Category = {
   pictureUrl: string;
 };
 
-export type Supplier = {
-  id: string;
-  companyName: string;
-  contactName: string;
-  city: string;
-  country: string;
-};
+export type Supplier = { id: string; companyName: string; contactName: string; city: string; country: string };
 
 export type Product = {
   productId: string;
@@ -47,13 +41,7 @@ export type ProductDetail = Product & {
   version: number;
 };
 
-export type ProductPage = {
-  items: Product[];
-  page: number;
-  pageSize: number;
-  totalCount: number;
-  totalPages: number;
-};
+export type ProductPage = { items: Product[]; page: number; pageSize: number; totalCount: number; totalPages: number };
 
 export type ProductInput = {
   productName: string;
@@ -88,9 +76,4 @@ export type BulkJob = {
 };
 
 /** Cuerpo de error de la API (application/problem+json). */
-export type Problem = {
-  status?: number;
-  title?: string;
-  detail?: string;
-  errors?: Record<string, string[]>;
-};
+export type Problem = { status?: number; title?: string; detail?: string; errors?: Record<string, string[]> };

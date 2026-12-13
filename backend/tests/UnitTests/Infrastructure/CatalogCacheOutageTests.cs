@@ -39,7 +39,6 @@ public sealed class CatalogCacheOutageTests
     public async Task After_a_failure_the_store_is_left_alone_and_every_request_is_still_answered()
     {
         _store.Available = false;
-
         await Read();
         var attemptsAfterFirstFailure = _store.Attempts;
         for (var request = 0; request < 25; request++)
@@ -58,11 +57,9 @@ public sealed class CatalogCacheOutageTests
         _store.Available = false;
         await Read();
         var attempts = _store.Attempts;
-
         _clock.Advance(DistributedCatalogCache.RetryAfter - TimeSpan.FromSeconds(1));
         await Read();
         _store.Attempts.Should().Be(attempts, "la pausa no ha vencido");
-
         _clock.Advance(TimeSpan.FromSeconds(2));
         await Read();
         await Read();
@@ -76,16 +73,13 @@ public sealed class CatalogCacheOutageTests
         await Read();
         await Read();
         _loads.Should().Be(1, "la segunda lectura sale de la caché");
-
         // El almacén se cae, una escritura no puede invalidar y después vuelve con las entradas de antes.
         _store.Available = false;
         await _cache.InvalidateAsync(CacheRegions.Products, CancellationToken.None);
         _store.Available = true;
         _clock.Advance(DistributedCatalogCache.RetryAfter + TimeSpan.FromSeconds(1));
-
         await Read();
         _loads.Should().Be(2, "la entrada anterior a la interrupción ya no se usa");
-
         await Read();
         _loads.Should().Be(2, "y la caché vuelve a funcionar con normalidad");
     }
@@ -96,15 +90,12 @@ public sealed class CatalogCacheOutageTests
         await Read(CacheRegions.Categories);
         await Read(CacheRegions.Products);
         _loads.Should().Be(2);
-
         _store.Available = false;
         await Read(CacheRegions.Products);
         _store.Available = true;
         _clock.Advance(DistributedCatalogCache.RetryAfter + TimeSpan.FromSeconds(1));
-
         await Read(CacheRegions.Categories);
         await Read(CacheRegions.Products);
-
         _loads.Should().Be(5, "una lectura sin caché durante la caída y dos recargas tras volver");
     }
 
@@ -114,11 +105,9 @@ public sealed class CatalogCacheOutageTests
         _store.Available = false;
         await Read();
         var attempts = _store.Attempts;
-
         // El almacén ya volvió, pero esta instancia sigue en pausa: la invalidación tiene que llegar igualmente.
         _store.Available = true;
         await _cache.InvalidateAsync(CacheRegions.Products, CancellationToken.None);
-
         _store.Attempts.Should().Be(attempts + 1);
         _store.Keys.Should().Contain("token:products");
     }
@@ -128,16 +117,13 @@ public sealed class CatalogCacheOutageTests
     {
         _store.Available = false;
         await Read();
-
         // El almacén ya ni siquiera falla: se queda sin contestar. Ni una escritura ni la comprobación de salud esperan a eso.
         _store.Hangs = true;
         var invalidation = _cache.InvalidateAsync(CacheRegions.Products, CancellationToken.None);
         var probe = _cache.ProbeAsync(CancellationToken.None);
         invalidation.IsCompleted.Should().BeFalse();
         probe.IsCompleted.Should().BeFalse();
-
         _clock.Advance(DistributedCatalogCache.AttemptBudget + TimeSpan.FromMilliseconds(1));
-
         await invalidation;
         (await probe).Should().BeFalse();
     }
@@ -146,14 +132,11 @@ public sealed class CatalogCacheOutageTests
     public async Task The_health_probe_detects_the_outage_and_resumes_the_cache_without_waiting_for_the_pause()
     {
         (await _cache.ProbeAsync(CancellationToken.None)).Should().BeTrue();
-
         _store.Available = false;
         (await _cache.ProbeAsync(CancellationToken.None)).Should().BeFalse();
         (await _cache.ProbeAsync(CancellationToken.None)).Should().BeFalse("cada comprobación vuelve a probar el almacén");
-
         _store.Available = true;
         (await _cache.ProbeAsync(CancellationToken.None)).Should().BeTrue();
-
         await Read();
         await Read();
         _loads.Should().Be(1, "tras la comprobación la caché ya está en uso, sin esperar a que venza la pausa");
@@ -164,9 +147,7 @@ public sealed class CatalogCacheOutageTests
     {
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
-
         var act = () => _cache.GetOrCreateAsync(CacheRegions.Products, "a", Ttl, Load, cancelled.Token);
-
         await act.Should().ThrowAsync<OperationCanceledException>();
         await Read();
         await Read();
@@ -178,10 +159,8 @@ public sealed class CatalogCacheOutageTests
     {
         await Read();
         _store.Corrupt(key => !key.StartsWith("token:", StringComparison.Ordinal));
-
         await Read();
         await Read();
-
         _loads.Should().Be(2, "la entrada ilegible se recarga una vez y vuelve a quedar guardada");
     }
 

@@ -57,7 +57,7 @@ describe("sesión en localStorage", () => {
 
     clearSession();
 
-    expect(localStorage.length).toBe(0);
+    expect(localStorage).toHaveLength(0);
   });
 
   it("avisa a los suscriptores cuando la sesión termina, hasta que se dan de baja", () => {

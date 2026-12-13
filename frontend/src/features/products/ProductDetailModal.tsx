@@ -3,15 +3,13 @@ import type { ProductDetail } from "../../services/types";
 import { isCancelled, money, problemMessage } from "../../shared/format";
 import { productService } from "./productService";
 
-export function ProductDetailModal({ productId, onClose }: { productId: string; onClose: () => void }) {
+export function ProductDetailModal({ productId, onClose }: Readonly<{ productId: string; onClose: () => void }>) {
   const [product, setProduct] = useState<ProductDetail | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
+      if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -23,9 +21,7 @@ export function ProductDetailModal({ productId, onClose }: { productId: string; 
       .detail(productId, controller.signal)
       .then((loaded) => setProduct(loaded.product))
       .catch((reason: unknown) => {
-        if (!isCancelled(reason)) {
-          setError(problemMessage(reason));
-        }
+        if (!isCancelled(reason)) setError(problemMessage(reason));
       });
     return () => controller.abort();
   }, [productId]);
@@ -33,7 +29,7 @@ export function ProductDetailModal({ productId, onClose }: { productId: string; 
   return (
     <div className="modal-backdrop">
       <button type="button" className="backdrop-dismiss" aria-label="Cerrar" tabIndex={-1} onClick={onClose} />
-      <div className="modal card" role="dialog" aria-modal="true" aria-labelledby="product-detail-title">
+      <dialog open className="modal card" aria-labelledby="product-detail-title">
         <div className="page-head">
           <p className="eyebrow">{product?.categoryName ?? "Detalle"}</p>
           <button type="button" className="ghost" onClick={onClose}>
@@ -45,7 +41,7 @@ export function ProductDetailModal({ productId, onClose }: { productId: string; 
             {error}
           </p>
         ) : null}
-        {!product && !error ? <p role="status">Cargando ficha...</p> : null}
+        {!product && !error ? <output>Cargando ficha...</output> : null}
         {product ? (
           <div className="detail">
             {product.categoryPicture ? (
@@ -73,7 +69,7 @@ export function ProductDetailModal({ productId, onClose }: { productId: string; 
             </div>
           </div>
         ) : null}
-      </div>
+      </dialog>
     </div>
   );
 }

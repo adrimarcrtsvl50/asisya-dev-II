@@ -31,9 +31,13 @@ function job(overrides: Partial<BulkJob> = {}): BulkJob {
   };
 }
 
+function openBulk(role = "Admin") {
+  signIn(role);
+  return renderApp("/productos/carga");
+}
+
 describe("carga masiva", () => {
   it("genera productos en SERVIDORES y CLOUD y muestra el resultado", async () => {
-    signIn("Admin");
     let received: unknown;
     server.use(
       http.post(api("/Product"), async ({ request }) => {
@@ -41,37 +45,30 @@ describe("carga masiva", () => {
         return HttpResponse.json(result({ requestedCount: 5000, insertedCount: 5000 }));
       })
     );
-    const { user } = renderApp("/productos/carga");
+    const { user } = openBulk();
     const count = await screen.findByLabelText("Cantidad");
-
     await user.clear(count);
     await user.type(count, "5000");
     await user.click(screen.getByRole("button", { name: "Generar productos" }));
-
     expect(await screen.findByText(/Se generaron 5\.000 productos en 52 ms\./)).toBeInTheDocument();
     expect(received).toEqual({ count: 5000, categories: ["SERVIDORES", "CLOUD"], mode: "sync" });
     expect(screen.getByRole("link", { name: "Ver el listado" })).toHaveAttribute("href", "/productos");
   });
 
   it("no deja pedir cantidades fuera de 1 a 100.000", async () => {
-    signIn("Admin");
-    const { user } = renderApp("/productos/carga");
+    const { user } = openBulk();
     const count = await screen.findByLabelText("Cantidad");
-
     await user.clear(count);
     await user.type(count, "100001");
     expect(screen.getByRole("alert")).toHaveTextContent("La cantidad debe estar entre 1 y 100.000.");
     expect(screen.getByRole("button", { name: "Generar productos" })).toBeDisabled();
-
     await user.clear(count);
     expect(screen.getByRole("button", { name: "Generar productos" })).toBeDisabled();
-
     await user.type(count, "100000");
     expect(screen.getByRole("button", { name: "Generar productos" })).toBeEnabled();
   });
 
   it("muestra el motivo cuando la API rechaza la carga", async () => {
-    signIn("Admin");
     server.use(
       http.post(api("/Product"), () =>
         HttpResponse.json(
@@ -80,15 +77,12 @@ describe("carga masiva", () => {
         )
       )
     );
-    const { user } = renderApp("/productos/carga");
-
+    const { user } = openBulk();
     await user.click(await screen.findByRole("button", { name: "Generar productos" }));
-
     expect(await screen.findByRole("alert")).toHaveTextContent("Crea primero las categorías SERVIDORES y CLOUD");
   });
 
   it("encola la carga en segundo plano y sigue el trabajo hasta que termina", async () => {
-    signIn("Service");
     let polls = 0;
     server.use(
       http.post(api("/Product"), () =>
@@ -101,11 +95,9 @@ describe("carga masiva", () => {
         return HttpResponse.json(polls === 1 ? job({ status: "Running", insertedCount: 0 }) : job());
       })
     );
-    const { user } = renderApp("/productos/carga");
-
+    const { user } = openBulk("Service");
     await user.selectOptions(await screen.findByLabelText("Cómo generarlo"), "async");
     await user.click(screen.getByRole("button", { name: "Generar productos" }));
-
     expect(await screen.findByText(/Carga en segundo plano de 20\.000 productos: en cola\./)).toBeInTheDocument();
     expect(await screen.findByText(/en curso\./, undefined, { timeout: 4000 })).toBeInTheDocument();
     expect(
@@ -115,7 +107,6 @@ describe("carga masiva", () => {
   }, 15_000);
 
   it("muestra el error de un trabajo que falla", async () => {
-    signIn("Admin");
     server.use(
       http.post(api("/Product"), () =>
         HttpResponse.json(result({ status: "Queued", insertedCount: 0, jobId: JOB_ID }), { status: 202 })
@@ -124,11 +115,9 @@ describe("carga masiva", () => {
         HttpResponse.json(job({ status: "Failed", insertedCount: 0, error: "No hay proveedores registrados." }))
       )
     );
-    const { user } = renderApp("/productos/carga");
-
+    const { user } = openBulk();
     await user.selectOptions(await screen.findByLabelText("Cómo generarlo"), "async");
     await user.click(screen.getByRole("button", { name: "Generar productos" }));
-
     expect(
       await screen.findByText("No hay proveedores registrados.", undefined, { timeout: 4000 })
     ).toBeInTheDocument();
@@ -136,7 +125,6 @@ describe("carga masiva", () => {
   }, 15_000);
 
   it("crea solo las categorías que faltan", async () => {
-    signIn("Admin");
     const created: string[] = [];
     server.use(
       http.get(api("/Category"), () => HttpResponse.json(categories.filter((category) => category.name === "CLOUD"))),
@@ -146,20 +134,15 @@ describe("carga masiva", () => {
         return HttpResponse.json({ ...categories[1], name: body.name }, { status: 201 });
       })
     );
-    const { user } = renderApp("/productos/carga");
-
+    const { user } = openBulk();
     await user.click(await screen.findByRole("button", { name: "Crear SERVIDORES y CLOUD" }));
-
     expect(await screen.findByText("Las categorías SERVIDORES y CLOUD ya están listas.")).toBeInTheDocument();
     expect(created).toEqual(["SERVIDORES"]);
   });
 
   it("no ofrece crear categorías a quien solo puede cargar", async () => {
-    signIn("Service");
-
-    renderApp("/productos/carga");
+    openBulk("Service");
     await screen.findByRole("heading", { name: "Carga masiva" });
-
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Crear SERVIDORES y CLOUD" })).not.toBeInTheDocument()
     );

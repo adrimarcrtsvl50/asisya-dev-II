@@ -16,21 +16,18 @@ export function ConfirmDialog({
   pending = false,
   onConfirm,
   onCancel
-}: ConfirmDialogProps) {
+}: Readonly<ConfirmDialogProps>) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onCancel();
-      }
+      if (event.key === "Escape") onCancel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onCancel]);
-
   return (
     <div className="modal-backdrop">
       <button type="button" className="backdrop-dismiss" aria-label="Cancelar" tabIndex={-1} onClick={onCancel} />
-      <div className="modal card confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <dialog open className="modal card confirm" aria-labelledby="confirm-title">
         <p className="eyebrow">Confirmación</p>
         <h2 id="confirm-title">{title}</h2>
         <p>{message}</p>
@@ -42,7 +39,7 @@ export function ConfirmDialog({
             Cancelar
           </button>
         </div>
-      </div>
+      </dialog>
     </div>
   );
 }

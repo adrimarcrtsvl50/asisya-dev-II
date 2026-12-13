@@ -12,18 +12,13 @@ export function ProductDetailPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!id) {
-      return;
-    }
-
+    if (!id) return;
     const controller = new AbortController();
     productService
       .detail(id, controller.signal)
       .then((loaded) => setProduct(loaded.product))
       .catch((reason: unknown) => {
-        if (!isCancelled(reason)) {
-          setError(problemMessage(reason));
-        }
+        if (!isCancelled(reason)) setError(problemMessage(reason));
       });
     return () => controller.abort();
   }, [id]);
@@ -41,9 +36,7 @@ export function ProductDetailPage() {
     );
   }
 
-  if (!product) {
-    return <p role="status">Cargando ficha...</p>;
-  }
+  if (!product) return <output>Cargando ficha...</output>;
 
   return (
     <section className="detail">

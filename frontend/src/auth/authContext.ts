@@ -14,9 +14,6 @@ export const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function useAuth(): AuthContextValue {
   const value = useContext(AuthContext);
-  if (!value) {
-    throw new Error("useAuth debe usarse dentro de AuthProvider.");
-  }
-
+  if (!value) throw new Error("useAuth debe usarse dentro de AuthProvider.");
   return value;
 }

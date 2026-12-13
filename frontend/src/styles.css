@@ -83,7 +83,7 @@ label {
 .shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: 260px minmax(0, 1fr);
 }
 
 .rail {
@@ -202,6 +202,7 @@ main {
 }
 
 .table-wrap {
+  position: relative;
   overflow: auto;
   border: 1px solid #e4daca;
   border-radius: 18px;
@@ -308,6 +309,13 @@ dd {
   position: relative;
   z-index: 1;
 }
+dialog.modal {
+  margin: 0;
+  color: inherit;
+}
+.modal output {
+  display: block;
+}
 .backdrop-dismiss {
   position: absolute;
   inset: 0;
@@ -355,6 +363,10 @@ dd {
 }
 .hint {
   color: #6d6458;
+}
+output.hint,
+output.notice {
+  display: block;
 }
 
 .login {
@@ -408,13 +420,19 @@ dd {
   margin-top: 0.35rem;
 }
 
+@media (max-width: 970px) {
+  main > .detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 900px) {
   .shell,
   .login,
   .detail,
   .filters,
   .page-head {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     display: grid;
   }
   .rail {
@@ -432,9 +450,12 @@ dd {
   .form-grid {
     grid-template-columns: 1fr;
   }
+  dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.notice {
+output.notice {
   margin: 0.6rem 0 0;
   padding: 0.7rem 0.9rem;
   border: 1px solid #e7b07a;

@@ -7,35 +7,27 @@ import { signIn, TEST_TOKEN } from "../test/render";
 import { api, server } from "../test/server";
 import { httpClient } from "./httpClient";
 
+async function authorizationHeader(initial: string | null = null) {
+  let authorization = initial;
+  server.use(
+    http.get(api("/Supplier"), ({ request }) => {
+      authorization = request.headers.get("Authorization");
+      return HttpResponse.json([]);
+    })
+  );
+  await httpClient.get("/Supplier");
+  return authorization;
+}
+
 describe("interceptor de solicitudes", () => {
   it("añade el token como Bearer a cada solicitud", async () => {
     signIn("Admin");
-    let authorization: string | null = null;
-    server.use(
-      http.get(api("/Supplier"), ({ request }) => {
-        authorization = request.headers.get("Authorization");
-        return HttpResponse.json([]);
-      })
-    );
-
-    await httpClient.get("/Supplier");
-
-    expect(authorization).toBe(`Bearer ${TEST_TOKEN}`);
+    expect(await authorizationHeader()).toBe(`Bearer ${TEST_TOKEN}`);
   });
 
   it("no envía la cabecera cuando no hay sesión o el token ya venció", async () => {
     signIn("Admin", "prueba", -1000);
-    let authorization: string | null = "sin evaluar";
-    server.use(
-      http.get(api("/Supplier"), ({ request }) => {
-        authorization = request.headers.get("Authorization");
-        return HttpResponse.json([]);
-      })
-    );
-
-    await httpClient.get("/Supplier");
-
-    expect(authorization).toBeNull();
+    expect(await authorizationHeader("sin evaluar")).toBeNull();
   });
 });
 
@@ -45,9 +37,7 @@ describe("interceptor de respuestas", () => {
     const ended = vi.fn();
     const unsubscribe = onSessionEnded(ended);
     server.use(http.get(api("/Products"), () => new HttpResponse(null, { status: 401 })));
-
     await expect(httpClient.get("/Products")).rejects.toMatchObject({ response: { status: 401 } });
-
     expect(ended).toHaveBeenCalledTimes(1);
     expect(readSession()).toBeNull();
     unsubscribe();
@@ -59,10 +49,8 @@ describe("interceptor de respuestas", () => {
       http.post(api("/Auth/login"), () => new HttpResponse(null, { status: 401 })),
       http.get(api("/Products"), () => new HttpResponse(null, { status: 403 }))
     );
-
     await expect(httpClient.post("/Auth/login", {})).rejects.toBeDefined();
     await expect(httpClient.get("/Products")).rejects.toBeDefined();
-
     expect(readSession()).not.toBeNull();
   });
 });
@@ -83,14 +71,12 @@ describe("mensajes de error", () => {
         { status: 400 }
       )
     );
-
     expect(problemMessage(error)).toBe("El nombre es obligatorio. El precio no puede ser negativo.");
     expect(statusOf(error)).toBe(400);
   });
 
   it("usa el detalle del problema cuando no hay errores por campo", async () => {
     const error = await failure(HttpResponse.json({ detail: "La categoría 'CLOUD' ya existe." }, { status: 409 }));
-
     expect(problemMessage(error)).toBe("La categoría 'CLOUD' ya existe.");
   });
 
@@ -100,13 +86,11 @@ describe("mensajes de error", () => {
     [429, "Demasiadas solicitudes. Espera un momento antes de reintentar."]
   ])("explica el estado %i con un mensaje propio", async (status, expected) => {
     const error = await failure(HttpResponse.json({ detail: "texto técnico" }, { status }));
-
     expect(problemMessage(error)).toBe(expected);
   });
 
   it("distingue la falta de conexión y los errores que no vienen de la API", async () => {
     const offline = await failure(HttpResponse.error());
-
     expect(problemMessage(offline)).toBe(
       "No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo."
     );
@@ -118,9 +102,7 @@ describe("mensajes de error", () => {
   it("reconoce una solicitud cancelada", async () => {
     const controller = new AbortController();
     controller.abort();
-
     const error = await httpClient.get("/Products", { signal: controller.signal }).catch((reason: unknown) => reason);
-
     expect(isCancelled(error)).toBe(true);
     expect(isCancelled(new Error("otro"))).toBe(false);
   });
