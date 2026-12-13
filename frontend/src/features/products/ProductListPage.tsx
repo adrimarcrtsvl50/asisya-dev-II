@@ -185,7 +185,7 @@ export function ProductListPage() {
         </p>
       ) : null}
       <div className="table-wrap">
-        <table>
+        <table className={canWrite ? "with-writes" : undefined}>
           <thead>
             <tr>
               {["Producto", "Categoría", "Proveedor", "Precio", "Stock", "Estado"].map((heading) => (
@@ -206,11 +206,13 @@ export function ProductListPage() {
                   <small title={product.quantityPerUnit}>{product.quantityPerUnit}</small>
                 </td>
                 <td>
-                  <span className="badge badge-category">{product.categoryName}</span>
+                  <span className="badge badge-category" title={product.categoryName}>
+                    {product.categoryName}
+                  </span>
                 </td>
                 <td title={product.supplierName}>{product.supplierName}</td>
-                <td>{money(product.unitPrice)}</td>
-                <td>{product.unitsInStock}</td>
+                <td title={money(product.unitPrice)}>{money(product.unitPrice)}</td>
+                <td title={String(product.unitsInStock)}>{product.unitsInStock}</td>
                 <td>
                   <StatusBadge discontinued={product.discontinued} />
                 </td>

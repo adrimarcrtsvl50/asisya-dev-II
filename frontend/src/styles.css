@@ -306,11 +306,18 @@ main {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 0 0.75rem;
-  padding: 0.55rem 0.9rem;
+  gap: 0 0.6rem;
+  padding: 0.55rem 0.8rem;
   background: #ffffff;
   border: 1px solid #d0d5dd;
   border-radius: 12px;
+}
+/* Rótulo y nota en una sola línea: la tarjeta conserva su altura en cualquier ancho. */
+.kpi span,
+.kpi small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .kpi span {
   font-size: 0.85rem;
@@ -327,6 +334,23 @@ main {
 }
 .kpi small {
   font-size: 0.75rem;
+}
+@media (max-width: 1240px) {
+  .kpi strong {
+    font-size: 1.25rem;
+  }
+  .kpi span {
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 1009px) {
+  .kpi {
+    gap: 0 0.5rem;
+    padding: 0.5rem 0.65rem;
+  }
+  .kpi strong {
+    font-size: 1.15rem;
+  }
 }
 
 .table-wrap {
@@ -386,31 +410,34 @@ td.row-actions .danger:hover {
   color: #a80521;
 }
 /*
- * Solo Producto y Proveedor se estiran; el resto mide lo que ocupa su contenido más largo
- * («SERVIDORES», «Descontinuado», «Ver Editar Eliminar»). El mínimo deja un nombre legible:
- * por debajo de él aparece el desplazamiento horizontal en lugar de cortar columnas.
+ * Solo Producto se estira; el resto mide lo que ocupa su contenido más largo («SERVIDORES»,
+ * «Descontinuado», «Ver Editar Eliminar») y lo que no cabe se recorta con «…». El mínimo deja
+ * un nombre legible: por debajo de él aparece el desplazamiento horizontal en lugar de cortar columnas.
  */
 table {
   width: 100%;
-  min-width: 56rem;
+  min-width: 49.5rem;
   border-collapse: collapse;
   table-layout: fixed;
+}
+table.with-writes {
+  min-width: 56.5rem;
 }
 th,
 td {
   text-align: left;
-  padding: 0.6rem 0.7rem;
+  padding: 0.6rem 0.65rem;
   border-bottom: 1px solid #d0d5dd;
   vertical-align: middle;
   white-space: nowrap;
 }
 .table-wrap th:nth-child(2),
 .table-wrap td:nth-child(2) {
-  width: 7.75rem;
+  width: 7.25rem;
 }
 .table-wrap th:nth-child(3),
 .table-wrap td:nth-child(3) {
-  width: 15%;
+  width: 7.5rem;
 }
 .table-wrap th:nth-child(4),
 .table-wrap td:nth-child(4) {
@@ -426,17 +453,30 @@ td {
 }
 .table-wrap th:nth-child(7),
 .table-wrap td:nth-child(7) {
-  width: 11.5rem;
+  width: 4rem;
 }
-.table-wrap td:first-child a,
+.table-wrap .with-writes th:nth-child(7),
+.table-wrap .with-writes td:nth-child(7) {
+  width: 11rem;
+}
 .table-wrap td:first-child small,
-.table-wrap td:nth-child(3) {
+.table-wrap td:nth-child(3),
+.table-wrap td:nth-child(4),
+.table-wrap td:nth-child(5) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* El nombre puede ocupar dos líneas; a partir de la tercera se corta con «…». */
 .table-wrap td:first-child a {
-  display: block;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.3;
 }
 .table-wrap small {
   line-height: 1.2;
@@ -907,11 +947,13 @@ output.notice {
 @media (max-width: 1200px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
   .rail {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
+    align-content: flex-start;
     gap: 0.35rem 0.85rem;
     padding: 0.85rem 1.25rem;
   }
@@ -1027,10 +1069,18 @@ output.notice {
     grid-column: 1 / -1;
   }
   .kpi {
+    grid-template-columns: minmax(0, 1fr);
     padding: 0.5rem 0.7rem;
   }
   .kpi strong {
+    grid-row: auto;
     font-size: 1.2rem;
+  }
+  .kpi span,
+  .kpi small {
+    overflow: visible;
+    white-space: normal;
+    line-height: 1.25;
   }
   .card:not(.product-modal, .product-page) {
     padding: 1.1rem;
