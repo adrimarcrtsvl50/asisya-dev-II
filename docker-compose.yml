@@ -35,6 +35,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    # Como la API y el borde: tras reiniciar Docker o el equipo vuelve sola y el stack no queda a medias.
+    restart: unless-stopped
 
   # Caché compartida entre las réplicas. Sin persistencia: si se pierde, la API vuelve a llenarla.
   redis:
@@ -45,6 +47,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+    restart: unless-stopped
 
   # Paso único de despliegue: aplica las migraciones, siembra los datos iniciales y termina.
   # Las réplicas de la API no migran; arrancan cuando este paso acabó bien.
