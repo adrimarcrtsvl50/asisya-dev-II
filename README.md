@@ -426,8 +426,8 @@ Equipo: AMD Ryzen 7 9700X, 64 GB, Windows 11 con Docker Desktop; stack de Compos
 | La misma carga con las réplicas eliminadas a mitad de camino | ninguna fila parcial; el trabajo termina en el segundo intento con 100.000 exactas |
 | Lecturas inmediatamente después de ver un trabajo de 100.000 como `Completed` (3 réplicas) | más de 1.100 por ronda, ninguna con el total anterior |
 | Lecturas con Redis detenido | 12 a 19 ms; solo la primera de cada réplica espera (en torno a 1 s) a detectar la caída |
-| Lectura con 30 usuarios simultáneos sobre 100.000 productos | entre 1.500 y 1.900 solicitudes por segundo, 0 % de errores |
-| Primera página del catálogo (p95) | 13 a 15 ms |
+| Lectura con 30 usuarios simultáneos sobre 100.000 productos | entre 1.400 y 1.900 solicitudes por segundo, 0 % de errores |
+| Primera página del catálogo (p95) | 19 a 22 ms |
 | Página aleatoria con cualquier orden (p95) | 68 a 86 ms |
 | Filtro por categoría y rango de precio (p95) | 45 a 60 ms |
 | Búsqueda por texto (p95) | 21 a 28 ms |

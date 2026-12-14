@@ -6,7 +6,7 @@ namespace Asisya.Application.Abstractions.Persistence;
 
 public interface IProductRepository
 {
-    Task<(IReadOnlyList<ProductReadModel> Items, int TotalCount, int DiscontinuedCount)> SearchAsync(
+    Task<(IReadOnlyList<ProductReadModel> Items, ProductCounts Counts)> SearchAsync(
         ProductQuery query,
         CancellationToken cancellationToken);
 

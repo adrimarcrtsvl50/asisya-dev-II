@@ -72,14 +72,19 @@ describe("carga masiva", () => {
     server.use(
       http.post(api("/Product"), () =>
         HttpResponse.json(
-          { detail: "Crea primero las categorías SERVIDORES y CLOUD con POST /Category." },
+          {
+            detail:
+              "No es posible generar los productos porque aún no existen las categorías SERVIDORES y CLOUD. Créalas antes de continuar."
+          },
           { status: 400 }
         )
       )
     );
     const { user } = openBulk();
     await user.click(await screen.findByRole("button", { name: "Generar productos" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Crea primero las categorías SERVIDORES y CLOUD");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No es posible generar los productos porque aún no existen las categorías SERVIDORES y CLOUD."
+    );
   });
 
   it("encola la carga en segundo plano y sigue el trabajo hasta que termina", async () => {

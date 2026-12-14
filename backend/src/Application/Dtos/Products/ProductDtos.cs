@@ -79,4 +79,7 @@ public sealed class PagedResultDto<T>
     public int? DiscontinuedCount { get; init; }
 
     public int? ActiveCount => DiscontinuedCount is { } discontinued ? TotalCount - discontinued : null;
+
+    /// <summary>Registros filtrados con existencias iguales o menores a su punto de reorden.</summary>
+    public int? LowStockCount { get; init; }
 }

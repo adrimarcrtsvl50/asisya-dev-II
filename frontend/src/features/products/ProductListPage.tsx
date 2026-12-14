@@ -102,19 +102,32 @@ export function ProductListPage() {
   const items = page?.items ?? [];
   const onPage = (matches: (product: (typeof items)[number]) => boolean) => items.filter(matches).length;
   const visibleRows = "Solo esta página";
-  // Activos y descontinuados salen de los totales de la API; sin ellos se cuenta solo lo visible y se avisa.
-  const status = (total: number | null | undefined, matches: (product: (typeof items)[number]) => boolean) =>
+  // Los totales salen de la API para todos los registros filtrados; sin ellos se cuenta solo lo visible y se avisa.
+  const tally = (total: number | null | undefined, matches: (product: (typeof items)[number]) => boolean) =>
     typeof total === "number"
       ? { value: count(total), scope: "Según los filtros" }
       : { value: page ? count(onPage(matches)) : "—", scope: visibleRows };
   const summary = [
-    { label: "Total productos", value: page ? count(page.totalCount) : "—", scope: "Según los filtros" },
-    { label: "Activos", ...status(page?.activeCount, (product) => !product.discontinued) },
-    { label: "Descontinuados", ...status(page?.discontinuedCount, (product) => product.discontinued) },
+    {
+      label: "Total productos",
+      value: page ? count(page.totalCount) : "—",
+      scope: "Según los filtros",
+      hint: "Productos que cumplen los filtros. Es la suma de activos y descontinuados."
+    },
+    {
+      label: "Activos",
+      ...tally(page?.activeCount, (product) => !product.discontinued),
+      hint: "Productos a la venta."
+    },
+    {
+      label: "Descontinuados",
+      ...tally(page?.discontinuedCount, (product) => product.discontinued),
+      hint: "Productos retirados de la venta."
+    },
     {
       label: "Stock bajo",
-      value: page ? count(onPage((product) => product.unitsInStock <= product.reorderLevel)) : "—",
-      scope: visibleRows
+      ...tally(page?.lowStockCount, (product) => product.unitsInStock <= product.reorderLevel),
+      hint: "Productos con existencias iguales o menores a su punto de reorden."
     }
   ];
 
@@ -140,7 +153,7 @@ export function ProductListPage() {
       </div>
       <ul className="kpis" aria-label="Resumen">
         {summary.map((kpi) => (
-          <li key={kpi.label} className="kpi">
+          <li key={kpi.label} className="kpi" title={kpi.hint}>
             <span>{kpi.label}</span>
             <strong>{kpi.value}</strong>
             <small>{kpi.scope}</small>

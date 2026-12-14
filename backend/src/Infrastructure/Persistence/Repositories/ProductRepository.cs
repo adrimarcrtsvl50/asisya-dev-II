@@ -28,27 +28,28 @@ public sealed class ProductRepository(AsisyaDbContext db) : IProductRepository
         Version = product.Version
     };
 
-    public async Task<(IReadOnlyList<ProductReadModel> Items, int TotalCount, int DiscontinuedCount)> SearchAsync(
+    public async Task<(IReadOnlyList<ProductReadModel> Items, ProductCounts Counts)> SearchAsync(
         ProductQuery query,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
 
         var filtered = Filter(db.Products.AsNoTracking(), query);
-        var total = await filtered.CountAsync(cancellationToken);
-        var discontinuedCount = query.Discontinued switch
-        {
-            true => total,
-            false => 0,
-            null => await filtered.CountAsync(product => product.Discontinued, cancellationToken)
-        };
+        // Los tres totales salen de un único recorrido de las filas filtradas.
+        var counts = await filtered
+            .GroupBy(_ => 1)
+            .Select(group => new ProductCounts(
+                group.Count(),
+                group.Count(product => product.Discontinued),
+                group.Count(product => product.UnitsInStock <= product.ReorderLevel)))
+            .FirstOrDefaultAsync(cancellationToken) ?? ProductCounts.None;
         var items = await ApplySort(filtered, query)
             .Skip(checked((int)query.Offset))
             .Take(query.PageSize)
             .Select(ToReadModel)
             .ToListAsync(cancellationToken);
 
-        return (items, total, discontinuedCount);
+        return (items, counts);
     }
 
     public Task<ProductReadModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>

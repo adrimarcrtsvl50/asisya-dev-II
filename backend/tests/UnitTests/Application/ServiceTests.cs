@@ -207,7 +207,7 @@ public sealed class ProductServiceTests
     {
         var model = TestData.ReadModel();
         _products.Setup(repository => repository.SearchAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((new List<ProductReadModel> { model }, 31, 3));
+            .ReturnsAsync((new List<ProductReadModel> { model }, new ProductCounts(31, 3, 2)));
         var page = await Service.SearchAsync(new ProductQuery { Page = 2, PageSize = 10 }, CancellationToken.None);
         page.Items.Should().ContainSingle().Which.ProductId.Should().Be(model.Id);
         page.Page.Should().Be(2);
@@ -216,6 +216,7 @@ public sealed class ProductServiceTests
         page.TotalPages.Should().Be(4);
         page.DiscontinuedCount.Should().Be(3);
         page.ActiveCount.Should().Be(28);
+        page.LowStockCount.Should().Be(2);
         _cache.Requests.Should().ContainSingle().Which.Should().StartWith($"{CacheRegions.Products}:list:");
     }
 
@@ -223,7 +224,7 @@ public sealed class ProductServiceTests
     public async Task Search_with_free_text_skips_the_cache()
     {
         _products.Setup(repository => repository.SearchAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((new List<ProductReadModel>(), 0, 0));
+            .ReturnsAsync((new List<ProductReadModel>(), ProductCounts.None));
         await Service.SearchAsync(new ProductQuery { Search = "  atlas " }, CancellationToken.None);
         _cache.Requests.Should().BeEmpty();
         _products.Verify(repository => repository.SearchAsync(It.Is<ProductQuery>(query => query.Search == "atlas"), It.IsAny<CancellationToken>()));

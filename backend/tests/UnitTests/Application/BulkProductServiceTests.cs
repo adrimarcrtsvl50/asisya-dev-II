@@ -84,7 +84,7 @@ public sealed class BulkProductServiceTests
         _categories.Setup(repository => repository.GetByNamesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([_cloud]);
         var act = () => Service.GenerateAsync(new GenerateProductsRequestDto { Count = 4 }, "admin", CancellationToken.None);
-        await act.Should().ThrowAsync<DomainException>().WithMessage("Crea primero las categorías SERVIDORES con POST /Category.");
+        await act.Should().ThrowAsync<DomainException>().WithMessage("No es posible generar los productos porque aún no existe la categoría SERVIDORES. Créala antes de continuar.");
         _writer.VerifyNoOtherCalls();
     }
 

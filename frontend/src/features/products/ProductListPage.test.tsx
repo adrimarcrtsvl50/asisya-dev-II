@@ -76,6 +76,20 @@ describe("listado de productos", () => {
     expect(summary).toHaveTextContent("Stock bajo1Solo esta página");
   });
 
+  it("cuenta el stock bajo sobre todos los productos filtrados cuando la API lo informa", async () => {
+    server.use(
+      http.get(api("/Products"), () =>
+        HttpResponse.json(
+          page([product()], { totalCount: 103048, activeCount: 97000, discontinuedCount: 6048, lowStockCount: 4521 })
+        )
+      )
+    );
+    openList("Reader");
+    const summary = await screen.findByRole("list", { name: "Resumen" });
+    await waitFor(() => expect(summary).toHaveTextContent("Stock bajo4.521Según los filtros"));
+    expect(screen.getByTitle("Productos con existencias iguales o menores a su punto de reorden.")).toBeInTheDocument();
+  });
+
   it("pide la primera página ordenada por nombre y avanza de página", async () => {
     const requests = trackListRequests((params) =>
       page([product({ productName: `Producto de la página ${params.get("page")}` })], {

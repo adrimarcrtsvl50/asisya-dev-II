@@ -221,7 +221,10 @@ public sealed class BulkProductService(
         var missing = names.Where(name => !byName.ContainsKey(name)).ToArray();
         if (missing.Length > 0)
         {
-            throw new DomainException($"Crea primero las categorías {string.Join(" y ", missing)} con POST /Category.");
+            var missingNames = string.Join(" y ", missing);
+            throw new DomainException(missing.Length == 1
+                ? $"No es posible generar los productos porque aún no existe la categoría {missingNames}. Créala antes de continuar."
+                : $"No es posible generar los productos porque aún no existen las categorías {missingNames}. Créalas antes de continuar.");
         }
 
         var supplierIds = await suppliers.ListIdsAsync(cancellationToken);

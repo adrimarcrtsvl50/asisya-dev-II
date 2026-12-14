@@ -33,6 +33,9 @@ public sealed class ProductQueryTests(StackFixture stack) : IntegrationTest(stac
         page.TotalPages.Should().Be(24);
         page.DiscontinuedCount.Should().Be(71, "cuenta todos los productos filtrados, no solo los de la página");
         page.ActiveCount.Should().Be(Total - 71);
+        var atOrBelowReorder = await ListAsync("?maxStock=10");
+        page.LowStockCount.Should().Be(atOrBelowReorder.TotalCount, "los productos generados se reordenan al llegar a 10 unidades");
+        atOrBelowReorder.LowStockCount.Should().Be(atOrBelowReorder.TotalCount);
     }
 
     [Fact]

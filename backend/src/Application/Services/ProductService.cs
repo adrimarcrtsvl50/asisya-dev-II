@@ -105,14 +105,15 @@ public sealed class ProductService(
 
     private async Task<PagedResultDto<ProductListItemDto>> LoadPageAsync(ProductQuery query, CancellationToken cancellationToken)
     {
-        var (items, total, discontinued) = await products.SearchAsync(query, cancellationToken);
+        var (items, counts) = await products.SearchAsync(query, cancellationToken);
         return new PagedResultDto<ProductListItemDto>
         {
             Items = items.Select(ProductMapper.ToListItem).ToList(),
             Page = query.Page,
             PageSize = query.PageSize,
-            TotalCount = total,
-            DiscontinuedCount = discontinued
+            TotalCount = counts.Total,
+            DiscontinuedCount = counts.Discontinued,
+            LowStockCount = counts.LowStock
         };
     }
 }

@@ -31,8 +31,10 @@ public sealed class BulkLoadTests(StackFixture stack) : IntegrationTest(stack)
         await CreateCategoryAsync("CLOUD");
         var withoutServers = await ReadProblemAsync(await Admin.PostAsJsonAsync("/Product", new { count = 5 }), HttpStatusCode.BadRequest);
 
-        withoutAny.GetProperty("detail").GetString().Should().Be("Crea primero las categorías SERVIDORES y CLOUD con POST /Category.");
-        withoutServers.GetProperty("detail").GetString().Should().Be("Crea primero las categorías SERVIDORES con POST /Category.");
+        withoutAny.GetProperty("detail").GetString().Should()
+            .Be("No es posible generar los productos porque aún no existen las categorías SERVIDORES y CLOUD. Créalas antes de continuar.");
+        withoutServers.GetProperty("detail").GetString().Should()
+            .Be("No es posible generar los productos porque aún no existe la categoría SERVIDORES. Créala antes de continuar.");
         (await CountProductsAsync()).Should().Be(0);
     }
 
@@ -227,7 +229,7 @@ public sealed class BulkLoadTests(StackFixture stack) : IntegrationTest(stack)
         var job = await WaitForJobAsync(new Uri($"/Product/jobs/{queued.JobId}", UriKind.Relative));
 
         job.Status.Should().Be(nameof(BulkJobStatus.Failed));
-        job.Error.Should().Contain("Crea primero las categorías");
+        job.Error.Should().Contain("aún no existe");
         job.InsertedCount.Should().Be(0);
         (await CountProductsAsync()).Should().Be(0);
     }

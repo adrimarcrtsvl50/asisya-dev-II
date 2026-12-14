@@ -50,6 +50,8 @@ export type ProductPage = {
   /** Totales por estado entre todos los registros filtrados. Faltan en respuestas guardadas antes de existir. */
   activeCount?: number | null;
   discontinuedCount?: number | null;
+  /** Registros filtrados con existencias iguales o menores a su punto de reorden. */
+  lowStockCount?: number | null;
 };
 
 export type ProductInput = {
